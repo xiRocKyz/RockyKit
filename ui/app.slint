@@ -1,0 +1,301 @@
+import { ScrollView, TextEdit, AboutSlint, Palette } from "std-widgets.slint";
+import { Paint, Label, Technical, Heading, KeyButton, InputField } from "controls.slint";
+export { Paint }
+export struct Item { id: string, name: string, detail: string, number: string, pinned: bool }
+export component Workbench inherits Window {
+    title: "RockyKit"; preferred-width:1180px; preferred-height:820px;
+    min-width:740px; min-height:560px; no-frame:true; resize-border-width:5px;
+    background:Paint.paper; default-font-family:"Segoe UI"; icon:@image-url("../assets/mark.svg");
+    in-out property <string> page:"home";
+    in-out property <bool> collapsed;
+    in property <[Item]> catalog;
+    in property <[Item]> tabs;
+    in property <[Item]> commands;
+    in property <[string]> categories;
+    in-out property <string> category:"All";
+    in-out property <string> filter-text;
+    in-out property <string> featured; in property <string> feature-name; in property <string> feature-copy;
+    in property <string> tool-name; in property <string> tool-copy;
+    in property <[string]> modes; in property <int> mode;
+    in-out property <string> source; in-out property <string> secondary;
+    in property <string> output; in property <bool> invalid;
+    in property <color> foreground; in property <color> backdrop;
+    in-out property <bool> palette-open; in-out property <string> query; in-out property <int> choice;
+    in property <string> appearance; in property <string> movement;
+    in property <bool> can-back; in property <bool> can-forward;
+    in property <bool> export-running;
+    in property <[string]> export-files;
+    in property <bool> export-page;
+    in property <bool> export-fileless;
+    in property <bool> export-multiple;
+    in property <bool> export-ready;
+    in property <string> primary-label;
+    in property <string> secondary-label;
+    in property <string> drop-prompt;
+    in property <bool> busy; in property <int> progress; in property <string> task-state:"No background jobs.";
+    in property <image> preview; in property <bool> has-preview;
+    in property <string> image-info; in property <string> image-name;
+    in property <bool> dragging;
+    in-out property <bool> tasks-open;
+    in property <string> notice;
+    in property <bool> hdr-available;
+    in property <bool> hdr-enabled;
+    in property <bool> hdr-startup;
+    in property <bool> hdr-title-hints;
+    in property <bool> hdr-video-enabled;
+    in property <bool> hdr-watcher-running;
+    in property <string> hdr-status;
+    in property <[string]> hdr-games;
+    private property <bool> library: page == "home" || page == "pinned" || page == "recent";
+    private property <string> section: page == "home" ? "Workbench" : page == "pinned" ? "Pinned tools" : page == "recent" ? "Recently used" : page == "settings" ? "Settings" : page == "system" ? "System" : tool-name;
+    callback action(string,string);
+    public function sync-theme(dark:bool) { Paint.dark=dark; Palette.color-scheme=dark ? ColorScheme.dark : ColorScheme.light; }
+    function launch-palette() {root.query="";root.choice=0;root.palette-open=true;root.action("query","");searchbox.take-focus();}
+    function choose() { if (root.commands.length > root.choice) {root.palette-open=false;root.action("command",root.commands[root.choice].id);} }
+    forward-focus: keys;
+    keys := FocusScope {
+    capture-key-pressed(e) => {
+        if(e.modifiers.control && (e.text == "k" || e.text == "K")) {if(root.palette-open){root.palette-open=false;}else{root.launch-palette();} return accept;}
+        if(root.palette-open) {
+            if(e.text == Key.Escape){root.palette-open=false;return accept;}
+            if(e.text == Key.DownArrow){root.choice=min(max(0,root.commands.length - 1),root.choice + 1);return accept;}
+            if(e.text == Key.UpArrow){root.choice=max(0,root.choice - 1);return accept;}
+            if(e.text == Key.Return){root.choose();return accept;}
+            if(e.text == Key.Tab){searchbox.take-focus();return accept;}
+        } return reject;
+    }
+    HorizontalLayout {
+        Rectangle { width:root.collapsed ? 64px : 194px; background:Paint.rail; clip:true; animate background {duration:Paint.transition;}
+            animate width { duration:Paint.transition; easing:ease-in-out; }
+            VerticalLayout { padding:10px; spacing:5px;
+                HorizontalLayout { height:64px; spacing:8px;
+                    Image {source:@image-url("../assets/mark.svg");width:34px;image-fit:contain;}
+                    if !root.collapsed: Label {text:"RockyKit";font-weight:700;font-size:25px;}
+                }
+                Rectangle {height:16px;}
+                for item in [{id:"home",name:"Workbench",icon:"⌂"},{id:"system",name:"System",icon:"◉"},{id:"pinned",name:"Pinned tools",icon:"★"},{id:"recent",name:"Recently used",icon:"◷"}]:
+                    KeyButton {text:root.collapsed ? item.icon : item.name; help:item.name; selected:root.page==item.id; activated=>{root.action("go",item.id);} }
+                Rectangle {vertical-stretch:1;}
+                KeyButton {text:root.collapsed ? "⌘" : "Command palette";help:"Command palette";activated=>{root.launch-palette();}}
+                KeyButton {text:root.collapsed ? "⚙" : "Settings";help:"Settings";selected:root.page=="settings";activated=>{root.action("go","settings");}}
+                Rectangle {height:1px;background:Paint.rule;}
+                Technical {height:30px;text:root.collapsed ? "RK" : "●   Local session"; }
+            }
+        }
+        Rectangle {width:1px;background:Paint.rule;}
+        VerticalLayout {
+            Rectangle {height:45px;background:Paint.panel;
+                HorizontalLayout {padding-left:9px; padding-right:5px;alignment:stretch; spacing:4px;
+                    KeyButton {text:"☰";help:"Toggle navigation";activated=>{root.action("rail","");}}
+                    KeyButton {text:"‹";help:"Back";enabled:root.can-back;activated=>{root.action("back","");}}
+                    KeyButton {text:"›";help:"Forward";enabled:root.can-forward;activated=>{root.action("forward","");}}
+                    Rectangle {horizontal-stretch:1;
+                        Technical {x:5px;text:"Workspace   /   " + root.section;}
+                        TouchArea { pointer-event(e)=>{if(e.kind == PointerEventKind.down && e.button == PointerEventButton.left){root.action("drag","");}} double-clicked=>{root.maximized=!root.maximized;} }
+                    }
+                    KeyButton {text:"Search   Ctrl K";activated=>{root.launch-palette();}}
+                    KeyButton {text:"−";help:"Minimize";activated=>{root.minimized=true;}}
+                    KeyButton {text:"□";help:"Maximize or restore";activated=>{root.maximized=!root.maximized;}}
+                    KeyButton {text:"×";help:"Close RockyKit";activated=>{root.action("quit","");}}
+                }
+            }
+            Rectangle {height:1px;background:Paint.rule;}
+            if root.tabs.length > 0: HorizontalLayout {height:34px;alignment:start;spacing:2px;
+                for item in root.tabs: HorizontalLayout {
+                    KeyButton {text:root.tabs.length>3 ? item.number : item.name;help:item.name;selected:root.page==item.id;activated=>{root.action("go",item.id);}}
+                    KeyButton {text:"×";help:"Close "+item.name;activated=>{root.action("close",item.id);}}
+                }
+            }
+            ScrollView {horizontal-stretch:1;vertical-stretch:1;
+                VerticalLayout {padding:26px;spacing:12px;
+                    if root.page!="system": Technical {text:root.library ? "LOCAL WORKSPACE" : root.page=="settings" ? "WORKSPACE PREFERENCES" : "INSTRUMENT  /  " + root.tool-name;}
+                    Heading {text:root.section;height:57px;}
+                    if root.page=="home": Rectangle {height:190px;background:Paint.panel;border-width:1px;border-color:Paint.rule;border-radius:4px;
+                        HorizontalLayout {spacing:12px;
+                            VerticalLayout {padding:16px;spacing:5px;horizontal-stretch:3;
+                                Technical {text:"INSTRUMENT PREVIEW"; color:Paint.accent;}
+                                Heading {text:root.feature-name;font-size:28px;}
+                                Label {text:root.feature-copy;wrap:word-wrap;color:Paint.muted;}
+                                HorizontalLayout {alignment:start;spacing:6px;
+                                    KeyButton {text:"Open tool  ↗";primary:true;activated=>{root.action("go",root.featured);}}
+                                    KeyButton {text:"‹";help:"Previous preview";activated=>{root.action("preview","previous");}}
+                                    KeyButton {text:"›";help:"Next preview";activated=>{root.action("preview","next");}}
+                                }
+                            }
+                            Rectangle {horizontal-stretch:2;min-width:170px;background:#dfe3d0;Image{source:@image-url("../assets/instrument.svg");image-fit:contain;}}
+                        }
+                    }
+                    if root.library: VerticalLayout {spacing:5px;
+                        HorizontalLayout {spacing:12px;
+                            Heading {text:"Tool index";font-size:27px;horizontal-stretch:1;}
+                            InputField {width:170px;hint:"Filter tools…";value <=> root.filter-text;edited(t)=>{root.action("filter",t);}}
+                        }
+                        HorizontalLayout {alignment:start;spacing:2px;
+                            for cat in root.categories: KeyButton {text:cat;selected:cat==root.category;activated=>{root.action("category",cat);}}
+                        }
+                        for item in root.catalog: Rectangle {height:44px;
+                            VerticalLayout {Rectangle {height:1px;background:Paint.rule;}
+                            HorizontalLayout {spacing:8px;Technical {width:28px;text:item.number;}
+                                KeyButton {text:item.name;horizontal-stretch:1;activated=>{root.action("go",item.id);}}
+                                Technical {width:83px;text:item.detail;}
+                                KeyButton {text:item.pinned ? "★" : "☆";help:"Toggle pin for "+item.name;activated=>{root.action("pin",item.id);}}
+                            }}
+                        }
+                        if root.catalog.length==0: Label {text:"No tools in this view.";color:Paint.muted;}
+                    }
+                    if root.page=="settings": VerticalLayout {spacing:12px;
+                        Label {text:"Theme";} HorizontalLayout {alignment:start;for name in ["System","Light","Dark"]: KeyButton{text:name;selected:root.appearance==name;activated=>{root.action("theme",name);}}}
+                        Label {text:"Animation";} HorizontalLayout {alignment:start;for name in ["Full","Reduced","Disabled"]: KeyButton{text:name;selected:root.movement==name;activated=>{root.action("motion",name);}}}
+                        HorizontalLayout {alignment:start;KeyButton{text:"Clear recent tools";activated=>{root.action("clear","");}}}
+                        Label {text:"About RockyKit";} AboutSlint {height:90px;}
+                    }
+                    if root.page=="system": VerticalLayout {spacing:12px;
+                        Rectangle {background:Paint.panel;border-width:1px;border-color:Paint.rule;border-radius:4px;
+                            VerticalLayout {padding:16px;spacing:9px;
+                                HorizontalLayout {spacing:8px;
+                                    Heading {text:"Automatic HDR switching";font-size:23px;horizontal-stretch:1;}
+                                    KeyButton {text:root.hdr-enabled ? "Turn off" : "Turn on";primary:!root.hdr-enabled;enabled:root.hdr-available;activated=>{root.action("hdr-toggle","");}}
+                                }
+                                Label {text:root.hdr-status;wrap:word-wrap;color:Paint.muted;}
+                                HorizontalLayout {alignment:start;spacing:6px;
+                                    if root.hdr-enabled && !root.hdr-watcher-running: KeyButton {text:"Start watcher";activated=>{root.action("hdr-start","");}}
+                                    KeyButton {text:"Refresh status";enabled:root.hdr-available;activated=>{root.action("hdr-refresh","");}}
+                                    KeyButton {text:root.hdr-startup ? "Start with Windows · On" : "Start with Windows · Off";selected:root.hdr-startup;enabled:root.hdr-available;activated=>{root.action("hdr-startup","");}}
+                                }
+                                if root.hdr-watcher-running: Label {text:"The HDR watcher stays in the Windows notification area when the Workbench closes.";wrap:word-wrap;}
+                            }
+                        }
+                        HorizontalLayout {spacing:8px;
+                            Heading {text:"Games";font-size:20px;horizontal-stretch:1;}
+                            KeyButton {text:"Add game…";enabled:root.hdr-available;activated=>{root.action("hdr-add-game","");}}
+                        }
+                        if root.hdr-games.length==0: Label {text:"Choose a game’s executable to switch HDR while it runs.";wrap:word-wrap;color:Paint.muted;}
+                        for game in root.hdr-games: HorizontalLayout {spacing:8px;
+                            Label {text:game;overflow:elide;horizontal-stretch:1;}
+                            KeyButton {text:"Remove";help:"Remove "+game;activated=>{root.action("hdr-remove-game",game);}}
+                        }
+                        Rectangle {height:1px;background:Paint.rule;}
+                        Heading {text:"Video playback";font-size:20px;}
+                        Label {text:"Use the mpv signal script for confirmed HDR playback in mpv or Stremio with custom mpv configuration. The Nuvio Desktop source adapter reports the same playback state.";wrap:word-wrap;}
+                        HorizontalLayout {alignment:start;spacing:6px;
+                            KeyButton {text:root.hdr-video-enabled ? "Video detection · On" : "Video detection · Off";selected:root.hdr-video-enabled;enabled:root.hdr-available;activated=>{root.action("hdr-video","");}}
+                            KeyButton {text:"Export mpv script…";enabled:root.hdr-available;activated=>{root.action("hdr-mpv-script","");}}
+                            KeyButton {text:root.hdr-title-hints ? "Player title hints · On" : "Player title hints · Off";selected:root.hdr-title-hints;enabled:root.hdr-available;activated=>{root.action("hdr-title-hints","");}}
+                        }
+                        if root.hdr-title-hints: Label {text:"Title hints use HDR labels in supported player window titles.";wrap:word-wrap;color:Paint.muted;}
+                    }
+                    if !root.library && root.page!="settings" && root.page!="system" && root.page!="image" && root.page!="large-type" && !root.export-page: VerticalLayout {spacing:10px;
+                        Label {text:root.tool-copy;wrap:word-wrap;color:Paint.muted;}
+                        HorizontalLayout {alignment:start;spacing:3px;
+                            for name[i] in root.modes: KeyButton{text:name;selected:i==root.mode;activated=>{root.action("mode",name);}}
+                        }
+                        if root.page=="contrast": Rectangle {height:90px;background:root.backdrop;border-width:1px;border-color:Paint.rule;
+                            Heading {x:17px;text:"Aa   The quick brown fox";color:root.foreground;font-size:32px;}
+                        }
+                        HorizontalLayout {spacing:14px;
+                            if root.page!="uuid": VerticalLayout {horizontal-stretch:1; spacing:7px;
+                                Technical {text:root.page=="contrast" ? "FOREGROUND HEX" : root.page=="type" || root.page=="line-height" ? "FONT SIZE (PX)" : root.page=="text-diff" ? "ORIGINAL TEXT" : root.page=="password" ? "LENGTH" : root.page=="meta-tags" ? "TITLE" : "INPUT";}
+                                if root.page=="password": InputField {hint:"Password length";value <=> root.source;edited(t)=>{root.action("edit","");}}
+                                if root.page!="password": TextEdit {text <=> root.source; height:145px;edited=>{root.action("edit","");}}
+                                if root.secondary-label!="" && (root.page!="cipher" || root.mode==0): Technical {text:root.secondary-label;}
+                                if root.page=="text-diff" || root.page=="meta-tags": TextEdit {text <=> root.secondary;height:145px;edited=>{root.action("edit","");}}
+                                if root.secondary-label!="" && root.page!="text-diff" && root.page!="meta-tags" && ((root.page!="gradient" && root.page!="cipher") || root.mode==0): InputField {hint:root.secondary-label;value <=> root.secondary;edited(t)=>{root.action("edit","");}}
+                            }
+                            Rectangle {horizontal-stretch:1;background:Paint.rail;
+                                VerticalLayout {padding:10px;spacing:6px;
+                                    HorizontalLayout {spacing:6px;Technical {text:root.invalid ? "INPUT ERROR" : "RESULT";horizontal-stretch:1;} if root.page=="uuid": KeyButton {text:"New UUID";activated=>{root.action("new-uuid","");}} if root.page=="password": KeyButton {text:"Generate";activated=>{root.action("new-password","");}} KeyButton {text:"Copy";enabled:!root.invalid && root.output!="";activated=>{result-editor.select-all();result-editor.copy();}}}
+                                    result-editor := TextEdit {read-only:true;text:root.output;height:166px;}
+                                }
+                            }
+                        }
+                    }
+                    if root.page=="large-type": VerticalLayout {spacing:10px;
+                        Label {text:root.tool-copy;wrap:word-wrap;color:Paint.muted;}
+                        TextEdit {text <=> root.source;height:100px;edited=>{root.action("edit","");}}
+                        HorizontalLayout {alignment:start;spacing:4px;
+                            for name[i] in root.modes: KeyButton {text:name;selected:i==root.mode;activated=>{root.action("mode",name);}}
+                            KeyButton {text:"Copy";enabled:!root.invalid && root.output!="";activated=>{large-preview.select-all();large-preview.copy();}}
+                        }
+                        if root.invalid: Label {text:root.output;wrap:word-wrap;}
+                        large-preview := TextEdit {visible:!root.invalid;read-only:true;text:root.invalid ? "" : root.output;height:300px;font-size:root.mode==2 ? 88px : root.mode==1 ? 56px : 32px;}
+                    }
+                    if root.export-page: VerticalLayout { spacing:10px;
+                        Label {text:root.tool-copy;wrap:word-wrap;}
+                        if root.modes.length>0: HorizontalLayout {alignment:start;spacing:3px;
+                            for name[i] in root.modes: KeyButton {text:name;selected:i==root.mode;activated=>{root.action("mode",name);}}
+                        }
+                        if root.primary-label!="": HorizontalLayout {spacing:8px;
+                            VerticalLayout {spacing:4px;
+                                Label {text:root.primary-label;}
+                                if root.page=="qr": TextEdit {text <=> root.source;height:92px;edited=>{root.action("edit","");}}
+                                if root.page!="qr": InputField {hint:root.primary-label;value <=> root.source;edited(t)=>{root.action("edit","");}}
+                            }
+                            if root.secondary-label!="": VerticalLayout {spacing:4px;
+                                Label {text:root.secondary-label;}
+                                InputField {hint:root.secondary-label;value <=> root.secondary;edited(t)=>{root.action("edit","");}}
+                            }
+                        }
+                        if !root.export-fileless: Rectangle {background:Paint.rail;border-color:Paint.rule;border-width:1px;border-radius:4px;
+                            VerticalLayout {padding:12px;spacing:5px;
+                                if root.export-files.length==0: Label {
+                                    text:root.drop-prompt;
+                                    color:Paint.muted;
+                                }
+                                if root.export-files.length>0: Technical {text:root.export-files.length + (root.export-files.length==1 ? " file ready" : root.page=="subtitle-burn" || root.page=="image-watermark" ? " files ready" : " files ready · filename order");}
+                                for filename in root.export-files: Label {text:filename;accessible-label:filename;}
+
+                            }
+                        }
+                        HorizontalLayout {alignment:start;spacing:6px;
+                            if !root.export-fileless: KeyButton{text:root.page=="subtitle-burn" ? "Choose video…" : root.export-multiple ? "Choose files…" : "Choose file…";activated=>{root.action("export-inputs","");}}
+                            if root.page=="subtitle-burn": KeyButton{text:"Choose subtitles…";activated=>{root.action("subtitle-input","");}}
+                            if root.page=="image-watermark" && root.export-ready: KeyButton{text:"Swap images";activated=>{root.action("swap-watermark","");}}
+                            if root.export-files.length>0: KeyButton{text:"Clear";activated=>{root.action("clear-export-inputs","");}}
+                            KeyButton{text:"Export…";primary:true;enabled:!root.busy && root.export-ready;activated=>{root.action("export","");}}
+                        }
+                    }
+                    if root.page=="image": VerticalLayout {spacing:12px;
+                        Label {text:root.tool-copy;wrap:word-wrap;color:Paint.muted;}
+                        Rectangle {height:230px;background:root.dragging ? Paint.selected : Paint.rail;border-color:root.dragging ? Paint.accent : Paint.rule;border-width:1px;
+                            animate background {duration:Paint.transition;}
+                            if root.has-preview: Image {source:root.preview;image-fit:contain;}
+                            if !root.has-preview: Label {text:"Drop a PNG, JPEG, WebP, BMP, GIF or TIFF";horizontal-alignment:center;}
+                        }
+                        HorizontalLayout {alignment:start;spacing:8px;
+                            KeyButton{text:"Choose image…";primary:true;enabled:!root.busy;activated=>{root.action("file","");}}
+                            if root.busy: KeyButton{text:"Cancel";activated=>{root.action("cancel","");}}
+                        }
+                        Label {text:root.image-name; } Technical {text:root.image-info;wrap:word-wrap;}
+                    }
+                    Rectangle {vertical-stretch:1;}
+                }
+            }
+            if root.tasks-open || root.busy: Rectangle {height:54px;background:Paint.rail;
+                VerticalLayout {padding:5px;HorizontalLayout {Label {text:root.task-state;horizontal-stretch:1;}if root.busy: KeyButton{text:"Cancel";activated=>{root.action("cancel","");}}}
+                Rectangle {height:4px;background:Paint.rule;Rectangle {background:Paint.accent;width:parent.width * root.progress / 100;animate width {duration:Paint.transition;}}}}
+            }
+            HorizontalLayout {height:32px;padding-left:12px;padding-right:6px;Technical {text:root.notice!="" ? root.notice : "●   On-device processing";horizontal-stretch:1;}
+                KeyButton{text:root.busy ? "Tasks   1" : "Tasks   0";activated=>{root.tasks-open=!root.tasks-open;}}
+            }
+        }
+    }
+    if root.dragging: Rectangle {
+        background:#65765055;border-color:Paint.accent;border-width:3px;
+        Rectangle {width:250px;height:40px;x:(parent.width - self.width)/2;y:55px;background:Paint.panel;border-radius:4px;
+            Label{text:root.page=="image" ? "Drop to inspect image" : "Drop to select files";horizontal-alignment:center;}
+        }
+    }
+    // Keep the search field alive so launching the palette can focus it immediately.
+    overlay := Rectangle {visible:root.palette-open;background:#151b1370;
+        TouchArea {clicked=>{root.palette-open=false;}}
+        Rectangle {x:(parent.width - self.width)/2;y:60px;width:min(510px,parent.width - 32px);height:min(parent.height - 90px,85px + root.commands.length*32px);
+            background:Paint.panel;border-width:1px;border-color:Paint.rule;border-radius:5px;clip:true;
+            VerticalLayout {padding:12px;spacing:5px;
+                searchbox := InputField {hint:"Search tools and actions…";value <=> root.query;edited(t)=>{root.choice=0;root.action("query",t);}accepted=>{root.choose();}}
+                ScrollView {VerticalLayout {for item[i] in root.commands: KeyButton {text:item.name+"    ·    "+item.detail;selected:i==root.choice;activated=>{root.palette-open=false;root.action("command",item.id);}}}}
+                if root.commands.length==0: Technical {text:"No matching commands.";}
+            }
+        }
+    }
+    }
+}

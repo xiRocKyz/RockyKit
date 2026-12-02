@@ -1,0 +1,80 @@
+diff --git a/mpv.cpp b/mpv.cpp
+index 06fc4c4..2bb759a 100644
+--- a/mpv.cpp
++++ b/mpv.cpp
+@@ -130,6 +130,10 @@ MpvObject::MpvObject(QQuickItem * parent)
+ 
+ MpvObject::~MpvObject()
+ {
++#if defined(Q_OS_WIN32)
++    signalRockyKitHdr(false);
++    if (window()) RemovePropW(reinterpret_cast<HWND>(window()->winId()), L"RockyKit.HdrSource.v1");
++#endif
+     if (mpv_gl) // only initialized if something got drawn
+     {
+         mpv_render_context_free(mpv_gl);
+@@ -175,6 +179,11 @@ void MpvObject::initialize_mpv() {
+     // // Setup handling events from MPV
+     mpv_set_wakeup_callback(mpv, wakeup, this);
+ 
++#if defined(Q_OS_WIN32)
++    mpv_observe_property(mpv, 0x524B4844, "video-params/gamma", MPV_FORMAT_STRING);
++    mpv_observe_property(mpv, 0x524B4844, "eof-reached", MPV_FORMAT_FLAG);
++#endif
++
+     foreach (const QString &name, observed_properties) {
+         mpv_observe_property(mpv, 0, name.toStdString().c_str(), MPV_FORMAT_NODE);
+     }
+@@ -227,7 +236,37 @@ void MpvObject::on_mpv_events()
+     }
+ }
+ 
++#if defined(Q_OS_WIN32)
++void MpvObject::signalRockyKitHdr(bool loaded)
++{
++    if (!window()) return;
++    int eof = 0;
++    mpv_get_property(mpv, "eof-reached", MPV_FORMAT_FLAG, &eof);
++    char *gamma = loaded && !eof ? mpv_get_property_string(mpv, "video-params/gamma") : nullptr;
++    const bool hdr = gamma && (QByteArray(gamma) == "pq" || QByteArray(gamma) == "hlg");
++    if (gamma) mpv_free(gamma);
++    const HWND hwnd = reinterpret_cast<HWND>(window()->winId());
++    constexpr wchar_t key[] = L"RockyKit.HdrSource.v1";
++    const auto signal = reinterpret_cast<HANDLE>(static_cast<INT_PTR>(hdr ? 1 : 2));
++    if (GetPropW(hwnd, key) != signal && SetPropW(hwnd, key, signal)) {
++        NotifyWinEvent(EVENT_OBJECT_NAMECHANGE, hwnd, OBJID_WINDOW, CHILDID_SELF);
++    }
++}
++#endif
++
+ void MpvObject::handle_mpv_event(mpv_event *event) {
++#if defined(Q_OS_WIN32)
++    if (event->event_id == MPV_EVENT_START_FILE || event->event_id == MPV_EVENT_END_FILE) {
++        rockyKitFileLoaded = false;
++        signalRockyKitHdr(false);
++    } else if (event->event_id == MPV_EVENT_FILE_LOADED) {
++        rockyKitFileLoaded = true;
++        signalRockyKitHdr(true);
++    } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == 0x524B4844) {
++        signalRockyKitHdr(rockyKitFileLoaded);
++        return;
++    }
++#endif
+     QJsonObject eventJson;
+ 
+     eventJson["id"] = qint64(event->reply_userdata);
+diff --git a/mpv.h b/mpv.h
+index 05a5ee8..cd33910 100644
+--- a/mpv.h
++++ b/mpv.h
+@@ -44,6 +44,10 @@ private:
+     static void wakeup(void *ctx);
+     void handle_mpv_event(mpv_event *event);
+     void initialize_mpv();
++#if defined(Q_OS_WIN32)
++    void signalRockyKitHdr(bool loaded);
++    bool rockyKitFileLoaded = false;
++#endif
+     QSet<QString> observed_properties;
+ };
+ 

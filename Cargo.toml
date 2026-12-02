@@ -1,0 +1,64 @@
+[package]
+name = "rockykit"
+version = "0.2.0"
+edition = "2024"
+publish = false
+description = "Offline native desktop utility workbench"
+
+[dependencies]
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif", "tiff"] }
+lopdf = { version = "0.47", default-features = false }
+base64 = "0.22"
+num-bigint = "0.4"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal","async-std"] }
+tempfile = "3"
+directories = "6"
+zip = { version = "9.9", default-features = false }
+regex = "1"
+sha2 = "0.11"
+getrandom = "0.4"
+qrcode = { version = "0.15", default-features = false }
+similar = { version = "2.7", default-features = false, features = ["text"] }
+ico = "0.6"
+barcoders = { version = "2", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+exmex = "0.21"
+ttf-parser = "0.25"
+unicode_names2 = "4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_Display",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build = "1.18"
+winresource = "0.1"
+
+[features]
+software = ["slint/renderer-software", "slint/software-renderer-systemfonts"]
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+lto = "thin"
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
