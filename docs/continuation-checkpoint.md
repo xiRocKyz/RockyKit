@@ -21,3 +21,5 @@ The exported script passed SDR, PQ and HLG checks in mpv and the signed Stremio 
 Automatic video setup now prepares per-user scripts for standard mpv and mpv.net profiles and a Stremio profile when no custom setting exists. Preserved custom files take precedence. Explicit HDR labels are now enabled by default for recognized players, with an executable picker for other desktop players. Decoded video state takes precedence over label evidence. Browsers with protected streams and desktop apps with unlabelled playback still need an explicit HDR signal. [Player setup](system-hdr.md#automatic-video-playback)
 
 The tray now shows and changes the System switches, with automatic exit when the Workbench is closed and no background switch is enabled. HDR mode selection, timed pause and editable keyboard shortcuts are available. Steam and Explorer launch integration, graphics-wide defaults and HDR mod verification in a real game are still open.
+
+Tray activation uses the Windows notification callback and accepts both legacy clicks and version 4 activation. The watcher queues menu commands on its own event loop.

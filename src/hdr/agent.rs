@@ -29,7 +29,8 @@ use windows_sys::{
                 UnregisterHotKey,
             },
             Shell::{
-                NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+                NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+                NIM_SETFOCUS, NIM_SETVERSION, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
                 Shell_NotifyIconW,
             },
             WindowsAndMessaging::*,
@@ -61,6 +62,10 @@ const PLAYBACK_SIGNAL: u32 = WM_APP + 7;
 const PRELAUNCH: u32 = WM_APP + 8;
 const SHORTCUT_STATUS: u32 = WM_APP + 9;
 const VISIBLE_WINDOW: u32 = WM_APP + 10;
+const TRAY_OPEN: u32 = WM_APP + 11;
+const TRAY_COMMAND: u32 = WM_APP + 12;
+const TRAY_ICON: u32 = 1;
+const NIN_KEYSELECT: u32 = NIN_SELECT | 1; // shellapi.h combines NIN_SELECT with NINF_KEY.
 const DEBOUNCE: usize = 1;
 const GAME_TIMING: usize = 2;
 const PAUSE_TIMER: usize = 3;
@@ -1199,6 +1204,16 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         return CURRENT_STATUS.get() as LRESULT;
     } else if msg == SHORTCUT_STATUS {
         return SHORTCUT_MASK.get().into();
+    } else if msg == TRAY {
+        // Explorer can deliver callbacks directly to the window procedure.
+        // Leave the popup and all preference updates on the main message loop.
+        if tray_activation(l) {
+            unsafe { PostMessageW(hwnd, TRAY_OPEN, 0, 0) };
+        }
+        return 0;
+    } else if msg == WM_COMMAND && l == 0 {
+        unsafe { PostMessageW(hwnd, TRAY_COMMAND, w & 0xffff, 0) };
+        return 0;
     }
     if msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE
         || msg == WM_DEVICECHANGE && w == 7 // DBT_DEVNODES_CHANGED
@@ -1216,12 +1231,22 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     unsafe { DefWindowProcW(hwnd, msg, w, l) }
 }
 
+fn tray_activation(notification: LPARAM) -> bool {
+    let event = notification as u32 & 0xffff;
+    let icon = (notification as u32 >> 16) & 0xffff;
+    match icon {
+        0 => matches!(event, WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU),
+        TRAY_ICON => matches!(event, WM_CONTEXTMENU | NIN_SELECT | NIN_KEYSELECT),
+        _ => false,
+    }
+}
+
 fn tray_icon(hwnd: HWND, status: Status, operation: u32) -> bool {
     let mut data = NOTIFYICONDATAW {
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: hwnd,
-        uID: 1,
-        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+        uID: TRAY_ICON,
+        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP,
         uCallbackMessage: TRAY,
         hIcon: unsafe { LoadIconW(GetModuleHandleW(null()), 1usize as *const u16) },
         ..Default::default()
@@ -1240,7 +1265,12 @@ fn tray_icon(hwnd: HWND, status: Status, operation: u32) -> bool {
     for (dest, ch) in data.szTip.iter_mut().zip(label.encode_utf16()) {
         *dest = ch;
     }
-    unsafe { Shell_NotifyIconW(operation, &data) != 0 }
+    let success = unsafe { Shell_NotifyIconW(operation, &data) != 0 };
+    if success && operation == NIM_ADD {
+        data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+        unsafe { Shell_NotifyIconW(NIM_SETVERSION, &data) };
+    }
+    success
 }
 
 fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
@@ -1434,6 +1464,17 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
             null(),
         );
         DestroyMenu(menu);
+        // Dismiss Explorer's foreground activation after a tracked tray popup.
+        PostMessageW(hwnd, WM_NULL, 0, 0);
+        if command == 0 {
+            let icon = NOTIFYICONDATAW {
+                cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: hwnd,
+                uID: TRAY_ICON,
+                ..Default::default()
+            };
+            Shell_NotifyIconW(NIM_SETFOCUS, &icon);
+        }
         command as u32
     }
 }
@@ -1581,7 +1622,7 @@ pub fn run(path: &Path) -> io::Result<()> {
                 }
             }
             RELOAD => agent.reload_settings(),
-            WM_COMMAND if message.lParam == 0 => agent.command(message.wParam as u32),
+            TRAY_COMMAND => agent.command(message.wParam as u32),
             STOP => agent.command(QUIT),
             PLAYBACK_SIGNAL if matches!(message.lParam, 1 | 2) => {
                 agent.playback_signal(message.wParam as u32, message.lParam == 1);
@@ -1589,18 +1630,16 @@ pub fn run(path: &Path) -> io::Result<()> {
             TRAY_RECREATE => {
                 agent.tray_active = tray_icon(hwnd, agent.status, NIM_ADD);
             }
-            TRAY => {
-                if message.lParam as u32 == WM_LBUTTONUP || message.lParam as u32 == WM_RBUTTONUP {
-                    let displays = display::list().unwrap_or_default();
-                    let command = tray_menu(&agent, &displays);
-                    if let Some(display) = command
-                        .checked_sub(FIRST_DISPLAY)
-                        .and_then(|index| displays.get(index as usize))
-                    {
-                        agent.toggle_display(display);
-                    } else {
-                        agent.command(command);
-                    }
+            TRAY_OPEN => {
+                let displays = display::list().unwrap_or_default();
+                let command = tray_menu(&agent, &displays);
+                if let Some(display) = command
+                    .checked_sub(FIRST_DISPLAY)
+                    .and_then(|index| displays.get(index as usize))
+                {
+                    agent.toggle_display(display);
+                } else {
+                    agent.command(command);
                 }
             }
             _ => unsafe {
@@ -1663,7 +1702,21 @@ mod tests {
         let command = |id| {
             let hwnd = window();
             assert!(!hwnd.is_null());
-            assert_ne!(unsafe { PostMessageW(hwnd, WM_COMMAND, id as usize, 0) }, 0);
+            let mut result = 0;
+            assert_ne!(
+                unsafe {
+                    SendMessageTimeoutW(
+                        hwnd,
+                        WM_COMMAND,
+                        id as usize,
+                        0,
+                        SMTO_ABORTIFHUNG,
+                        750,
+                        &mut result,
+                    )
+                },
+                0
+            );
         };
         let result = std::panic::catch_unwind(|| {
             assert!(until(&|| status() == Some(Status::Watching)));
@@ -1703,6 +1756,18 @@ mod tests {
         assert!(!needs_tray(&prefs, false, false));
         assert!(needs_tray(&prefs, true, false));
         assert!(needs_tray(&prefs, false, true));
+    }
+
+    #[test]
+    fn tray_handles_legacy_and_version_four_activation() {
+        assert!(tray_activation(WM_RBUTTONUP as LPARAM));
+        assert!(tray_activation(WM_LBUTTONUP as LPARAM));
+        let v4 = |notification| ((TRAY_ICON << 16) | notification) as LPARAM;
+        assert!(tray_activation(v4(WM_CONTEXTMENU)));
+        assert!(tray_activation(v4(NIN_KEYSELECT)));
+        assert!(tray_activation(v4(NIN_SELECT)));
+        assert!(!tray_activation(v4(WM_RBUTTONUP)));
+        assert!(!tray_activation(((77 << 16) | WM_CONTEXTMENU) as LPARAM));
     }
 
     #[test]
