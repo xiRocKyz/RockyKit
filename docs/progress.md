@@ -117,3 +117,9 @@ The standard release suite passed 41 tests. The optional component and Windows d
 The tray callback now handles Explorer notifications delivered directly to its window procedure and queues menu work on the event loop. It understands both the legacy and version 4 notification formats and returns focus to the notification area after cancellation. Regression tests cover direct command delivery and both icon activation formats.
 
 The previous release failed to open a menu when the callback was delivered directly to its window procedure. The rebuilt watcher handled the same delivery with a version 4 context-menu event. Two successive mouse selections in the native popup first changed the Fullscreen only preference and then restored its original value.
+
+### Fullscreen Nuvio playback without an HDR label
+
+The reported movie met the fullscreen rule in stock Nuvio. Its playback window exposed no decoded transfer, HDR label or recognized HDR badge through Windows accessibility. The watcher now reports unavailable HDR evidence for visible Nuvio playback. The label parser also recognizes compact Dolby Vision names, Dolby Vision codec identifiers and the contextual `2160p.DV` naming pattern. Explicit SDR labels and decoded SDR retain precedence.
+
+The release test suite passed. RockyKit’s restarted watcher reported the missing format while the same movie continued playing fullscreen.

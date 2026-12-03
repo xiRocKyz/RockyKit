@@ -107,6 +107,7 @@ pub enum Status {
     Unsupported,
     Error,
     Off,
+    NuvioFormatUnavailable,
 }
 
 thread_local! {
@@ -147,6 +148,7 @@ pub fn status() -> Option<Status> {
             2 => Status::Paused,
             3 => Status::Unsupported,
             5 => Status::Off,
+            6 => Status::NuvioFormatUnavailable,
             _ => Status::Error,
         }
     })
@@ -377,6 +379,7 @@ fn nuvio_mpv(hwnd: HWND) -> bool {
 struct Playback {
     transfer: Option<bool>,
     label: Option<bool>,
+    nuvio_video: bool,
 }
 
 impl Playback {
@@ -408,6 +411,7 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
         labelled_hdr: bool,
         player: Player,
         labels: bool,
+        nuvio_video: bool,
     }
     unsafe extern "system" fn child(hwnd: HWND, param: LPARAM) -> i32 {
         let state = unsafe { &mut *(param as *mut Children) };
@@ -416,10 +420,12 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
             if let Some(signal) = direct_signal(hwnd) {
                 state.signal = Some(signal || state.signal == Some(true));
             } else if unsafe { IsWindowVisible(hwnd) != 0 } && class_is(hwnd, b"mpv") {
+                let nuvio_video = state.player == Player::Nuvio && nuvio_mpv(hwnd);
+                state.nuvio_video |= nuvio_video;
                 let label = title(hwnd);
                 if let Some(signal) = super::mpv_marker(&label) {
                     state.signal = Some(signal || state.signal == Some(true));
-                } else if state.labels && (state.player != Player::Nuvio || nuvio_mpv(hwnd)) {
+                } else if state.labels && (state.player != Player::Nuvio || nuvio_video) {
                     state.labelled_hdr |= super::media_label_hdr(&label);
                 }
             }
@@ -433,11 +439,13 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
         labelled_hdr: false,
         player,
         labels,
+        nuvio_video: false,
     };
     unsafe { EnumChildWindows(hwnd, Some(child), (&raw mut state) as LPARAM) };
     Playback {
         transfer: state.signal,
         label: state.labelled_hdr.then_some(true).or(playback.label),
+        nuvio_video: state.nuvio_video,
     }
 }
 
@@ -764,6 +772,7 @@ impl Agent {
         self.after_exit.retain(|_, until| *until > now);
         let mut next = self.after_exit.values().min().copied();
         let mut wanted: BTreeSet<_> = self.after_exit.keys().cloned().collect();
+        let mut nuvio_format_unavailable = false;
         for watch in &mut self.watches {
             if watch.prelaunch {
                 continue;
@@ -785,9 +794,10 @@ impl Agent {
             let mut monitor = None;
             let hdr_video = visible
                 && watch.player.is_some_and(|player| {
-                    let signal =
-                        format_signal(watch.window, player, !self.prefs.video_labels_disabled)
-                            .evidence(watch.playback_signal);
+                    let playback =
+                        format_signal(watch.window, player, !self.prefs.video_labels_disabled);
+                    let observed_nuvio = playback.nuvio_video;
+                    let signal = playback.evidence(watch.playback_signal);
                     let title = if signal.is_none()
                         && matches!(player, Player::Browser | Player::Legacy | Player::Custom)
                         && (!self.prefs.video_labels_disabled || player == Player::Browser)
@@ -811,6 +821,10 @@ impl Agent {
                         let check = now + Duration::from_secs(2);
                         next = Some(next.map_or(check, |other| other.min(check)));
                     }
+                    nuvio_format_unavailable |= observed_nuvio
+                        && signal.is_none()
+                        && !self.prefs.video_labels_disabled
+                        && (!self.prefs.fullscreen_video || fullscreen);
                     player.video_wants_hdr(signal, &title, fullscreen, &self.prefs)
                         || self.rtx_video
                             && fullscreen
@@ -844,7 +858,27 @@ impl Agent {
             }
         }
         let prelaunch = self.watches.iter().any(|watch| watch.prelaunch);
+        let idle = if !self.prefs.enabled {
+            Status::Off
+        } else if self.paused {
+            Status::Paused
+        } else if nuvio_format_unavailable {
+            Status::NuvioFormatUnavailable
+        } else {
+            Status::Watching
+        };
         if !force && prelaunch == self.prelaunching && self.demand == wanted {
+            if self.prefs.mode == Mode::Automatic
+                && wanted.is_empty()
+                && !prelaunch
+                && self.ownership.is_empty()
+                && matches!(
+                    self.status,
+                    Status::Watching | Status::NuvioFormatUnavailable
+                )
+            {
+                self.set_status(idle);
+            }
             return;
         }
         self.prelaunching = prelaunch;
@@ -857,13 +891,7 @@ impl Agent {
         let always = mode != Mode::Automatic;
         if !always && !prelaunch && self.demand.is_empty() && self.ownership.is_empty() {
             self.ownership.retain_requests(&BTreeSet::new());
-            self.set_status(if !self.prefs.enabled {
-                Status::Off
-            } else if self.paused {
-                Status::Paused
-            } else {
-                Status::Watching
-            });
+            self.set_status(idle);
             return;
         }
         let Ok(displays) = display::list() else {
@@ -947,7 +975,7 @@ impl Agent {
             } else if (always || prelaunch || !self.demand.is_empty()) && requested.is_empty() {
                 Status::Unsupported
             } else {
-                Status::Watching
+                idle
             },
         );
     }
@@ -1261,6 +1289,7 @@ fn tray_icon(hwnd: HWND, status: Status, operation: u32) -> bool {
         Status::Unsupported => "RockyKit · Display does not support HDR",
         Status::Error => "RockyKit · HDR operation needs attention",
         Status::Off => "RockyKit · Automatic HDR off",
+        Status::NuvioFormatUnavailable => "RockyKit · Nuvio’s HDR format is unavailable",
     };
     for (dest, ch) in data.szTip.iter_mut().zip(label.encode_utf16()) {
         *dest = ch;
@@ -1323,6 +1352,7 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
             Status::Unsupported => w!("HDR unsupported on the active display"),
             Status::Error => w!("An HDR setting or display change needs attention"),
             Status::Off => w!("Automatic HDR switching is off"),
+            Status::NuvioFormatUnavailable => w!("Nuvio’s HDR format is unavailable"),
         };
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status);
         AppendMenuW(menu, MF_SEPARATOR, 0, null());

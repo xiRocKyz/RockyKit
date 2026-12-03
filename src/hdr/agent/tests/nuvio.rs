@@ -66,8 +66,12 @@ fn verify_stock(hdr: bool, original: &[(String, bool)]) -> bool {
     if !hdr {
         return !until(Duration::from_secs(8), || {
             format_signal(smoke_window(), Player::Nuvio, true).evidence(None) == Some(true)
-                || status() != Some(Status::Watching)
-        }) && displays() == original;
+                || !matches!(
+                    status(),
+                    Some(Status::Watching | Status::NuvioFormatUnavailable)
+                )
+        }) && status() == Some(Status::NuvioFormatUnavailable)
+            && displays() == original;
     }
     let active = until(Duration::from_secs(20), || {
         format_signal(smoke_window(), Player::Nuvio, true).evidence(None) == Some(true)
@@ -126,7 +130,7 @@ fn installed_nuvio_switches_and_restores_hdr() {
             let mut source = clips.join(format!("{clip}.mkv"));
             if stock {
                 let release = match clip {
-                    "pq" => "Fixture.HDR10.mkv",
+                    "pq" => "Fixture.2160p.DV.mkv",
                     "hlg" => "Fixture.HLG.mkv",
                     _ => "Fixture.2160p.HEVC.mkv",
                 };

@@ -80,8 +80,11 @@ pub fn refresh(ui: &Workbench) {
             Some(Status::Active) => "HDR requested on an active display",
             Some(Status::Paused) => "Paused",
             Some(Status::Unsupported) => "The active display does not expose HDR",
-            Some(Status::Error) => "An HDR setting or display change needs attention. Use Refresh status to retry.",
+            Some(Status::Error) => {
+                "An HDR setting or display change needs attention. Use Refresh status to retry."
+            }
             Some(Status::Off) => "Automatic HDR switching is off",
+            Some(Status::NuvioFormatUnavailable) => "Nuvio is playing without an HDR indicator",
             None if prefs.enabled => "The background watcher is stopped",
             None => "Off",
         };

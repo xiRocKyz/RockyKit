@@ -23,3 +23,5 @@ Automatic video setup now prepares per-user scripts for standard mpv and mpv.net
 The tray now shows and changes the System switches, with automatic exit when the Workbench is closed and no background switch is enabled. HDR mode selection, timed pause and editable keyboard shortcuts are available. Steam and Explorer launch integration, graphics-wide defaults and HDR mod verification in a real game are still open.
 
 Tray activation uses the Windows notification callback and accepts both legacy clicks and version 4 activation. The watcher queues menu commands on its own event loop.
+
+A fullscreen movie in stock Nuvio exposed neither a decoded transfer nor an HDR media label. The watcher now reports missing HDR evidence for visible Nuvio playback and recognizes additional explicit Dolby Vision labels. The stock player still needs an HDR signal for unlabelled streams.

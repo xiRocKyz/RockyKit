@@ -419,6 +419,8 @@ fn media_label_hdr(label: &str) -> bool {
         .unwrap_or_default();
     let mut previous = "";
     let mut hdr = false;
+    let mut dolby_vision_abbreviation = false;
+    let mut video_resolution = false;
     for word in name
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -430,13 +432,29 @@ fn media_label_hdr(label: &str) -> bool {
         {
             return false;
         }
-        hdr |= ["hdr", "hdr10", "hdr10plus", "hlg", "dovi"]
-            .iter()
-            .any(|s| word.eq_ignore_ascii_case(s))
+        hdr |= [
+            "hdr",
+            "hdr10",
+            "hdr10plus",
+            "hlg",
+            "dovi",
+            "dolbyvision",
+            "dvhe",
+            "dvh1",
+            "dvav",
+            "dva1",
+            "dav1",
+        ]
+        .iter()
+        .any(|s| word.eq_ignore_ascii_case(s))
             || previous.eq_ignore_ascii_case("dolby") && word.eq_ignore_ascii_case("vision");
+        dolby_vision_abbreviation |= video_resolution && word.eq_ignore_ascii_case("dv");
+        video_resolution |= ["1080p", "2160p", "4k", "uhd"]
+            .iter()
+            .any(|tag| word.eq_ignore_ascii_case(tag));
         previous = word;
     }
-    hdr
+    hdr || dolby_vision_abbreviation
 }
 
 #[derive(Default)]
@@ -571,6 +589,12 @@ mod tests {
         ));
         assert!(media_label_hdr("Movie.Dolby.Vision.mkv"));
         assert!(media_label_hdr("Movie.HLG.mkv"));
+        assert!(media_label_hdr("Movie.2160p.DV.WEB-DL.mkv"));
+        assert!(media_label_hdr("Movie.DolbyVision.mkv"));
+        assert!(media_label_hdr("Movie.dvh1.08.09.mp4"));
+        assert!(!media_label_hdr("DV: A Film.mkv"));
+        assert!(!media_label_hdr("DV A Film.2160p.mkv"));
+        assert!(!media_label_hdr("Movie.2160p.DV.SDR.mkv"));
         assert!(!media_label_hdr(
             "https://test.invalid/hdr10/movie.mkv?label=hdr"
         ));
