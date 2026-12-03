@@ -1,8 +1,5 @@
-node_modules/
-dist/
-src-tauri/target/
-src-tauri/gen/
-*.tsbuildinfo
-
 /.toolchain/
 /target/
+/HANDOVER.md
+/docs/local/
+*.local.md

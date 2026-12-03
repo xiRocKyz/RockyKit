@@ -1,5 +1,29 @@
 # Native performance baseline
 
+## December 2026 Windows renderer comparison
+
+Windows 11 build 26300.9974 with an NVIDIA GeForce RTX 5080 (driver 32.0.16.1742) and two HDR displays. Rust 1.100.1 with the Windows MSVC toolchain and Slint 1.19.1. Each sample launched directly into System, waited 800 ms after finding the main window and sampled two idle seconds.
+
+| Renderer | Time to main window | Working set | Private bytes | Idle CPU |
+| --- | --- | --- | --- | --- |
+| GPU | 473, 39, 28 ms | 144.7, 82.4, 82.4 MiB | 141.7, 85.2, 86.2 MiB | 0 ms in each sample |
+| Software | 260, 25, 26 ms | 30.2 MiB in each run | 8.1–8.3 MiB | 0 ms in each sample |
+
+Software rendering is now the default. The Windows MSVC release executable is 25,098,240 bytes. The comparison uses the Windows main-window handle as its startup boundary. Frame pacing, high-DPI scrolling, large previews and sustained GPU use still need measurement.
+
+### Headless HDR watcher
+
+An idle ten-second sample of the original and updated watcher on the same PC recorded 0 ms CPU in each run. The empty game profile had video disabled. The video-enabled run had the local signal listener open.
+
+| Profile | Original working set | Updated working set | Updated private bytes |
+| --- | ---: | ---: | ---: |
+| Video disabled | 14.18 MiB | 14.13 MiB | 2.36 MiB |
+| Video enabled | 14.36 MiB | 14.30 MiB | 2.40 MiB |
+
+The watcher removes unused foreground subscriptions, limits title hooks to supported players, coalesces duplicate WinEvents and shares a verification deadline across monitor changes. Two three-second windows of active mpv PQ and HLG playback recorded 0 ms CPU after switching, with a 14.4 MiB working set and roughly 2.2 MiB private bytes in the watcher. From launching mpv to observed HDR, the PQ and HLG samples took 1.25 and 1.14 seconds, including player startup and decoding. The direct primary-display test measured about 0.84 seconds each for activation and restoration.
+
+## Earlier Windows GNU baseline
+
 Windows 11 build 22631, Core i7-9700K, approximately 32 GiB system RAM. Stable Rust 1.100.1, Slint 1.19.1, optimized Windows GNU release with thin LTO. Executable size was 15,503,872 bytes (14.79 MiB). The PE import table lists Windows system DLLs.
 
 | Consecutive launch | Time to titled window | Working set | Private bytes | CPU consumed during 2 idle seconds |

@@ -1,7 +1,8 @@
-import { ScrollView, TextEdit, AboutSlint, Palette } from "std-widgets.slint";
+import { ScrollView, ListView, TextEdit, AboutSlint, Palette } from "std-widgets.slint";
 import { Paint, Label, Technical, Heading, KeyButton, InputField } from "controls.slint";
 export { Paint }
 export struct Item { id: string, name: string, detail: string, number: string, pinned: bool }
+export struct HdrChoice { id: string, name: string, selected: bool, executable: string }
 export component Workbench inherits Window {
     title: "RockyKit"; preferred-width:1180px; preferred-height:820px;
     min-width:740px; min-height:560px; no-frame:true; resize-border-width:5px;
@@ -42,10 +43,30 @@ export component Workbench inherits Window {
     in property <bool> hdr-enabled;
     in property <bool> hdr-startup;
     in property <bool> hdr-title-hints;
+    in property <[HdrChoice]> hdr-extra-players;
     in property <bool> hdr-video-enabled;
     in property <bool> hdr-watcher-running;
     in property <string> hdr-status;
-    in property <[string]> hdr-games;
+    in property <[HdrChoice]> hdr-games;
+    in property <[HdrChoice]> hdr-discovered;
+    in property <[HdrChoice]> hdr-sites;
+    in property <bool> hdr-fullscreen;
+    in property <bool> hdr-scanning;
+    in property <int> hdr-scan-generation;
+    in property <string> hdr-mode;
+    in property <bool> hdr-shortcuts;
+    in-out property <bool> hdr-shortcuts-dirty;
+    in-out property <string> hdr-shortcut-display;
+    in-out property <string> hdr-shortcut-mode;
+    in-out property <string> hdr-shortcut-pause;
+    in property <bool> hdr-rtx-video;
+    in-out property <string> hdr-game-id;
+    in property <bool> hdr-game-launchable;
+    in-out property <string> hdr-game-before;
+    in-out property <string> hdr-game-after;
+    in property <string> hdr-game-auto;
+    in property <string> hdr-game-rtx;
+    in property <bool> hdr-mod-working;
     private property <bool> library: page == "home" || page == "pinned" || page == "recent";
     private property <string> section: page == "home" ? "Workbench" : page == "pinned" ? "Pinned tools" : page == "recent" ? "Recently used" : page == "settings" ? "Settings" : page == "system" ? "System" : tool-name;
     callback action(string,string);
@@ -157,32 +178,97 @@ export component Workbench inherits Window {
                                     KeyButton {text:root.hdr-enabled ? "Turn off" : "Turn on";primary:!root.hdr-enabled;enabled:root.hdr-available;activated=>{root.action("hdr-toggle","");}}
                                 }
                                 Label {text:root.hdr-status;wrap:word-wrap;color:Paint.muted;}
+                                HorizontalLayout {alignment:start;spacing:8px;
+                                    Label {text:"Mode";}
+                                    KeyButton {text:root.hdr-mode;help:"Change HDR mode";enabled:root.hdr-available;activated=>{root.action("hdr-mode","");}}
+                                }
                                 HorizontalLayout {alignment:start;spacing:6px;
                                     if root.hdr-enabled && !root.hdr-watcher-running: KeyButton {text:"Start watcher";activated=>{root.action("hdr-start","");}}
                                     KeyButton {text:"Refresh status";enabled:root.hdr-available;activated=>{root.action("hdr-refresh","");}}
                                     KeyButton {text:root.hdr-startup ? "Start with Windows · On" : "Start with Windows · Off";selected:root.hdr-startup;enabled:root.hdr-available;activated=>{root.action("hdr-startup","");}}
                                 }
                                 if root.hdr-watcher-running: Label {text:"The HDR watcher stays in the Windows notification area when the Workbench closes.";wrap:word-wrap;}
+                                KeyButton {text:root.hdr-shortcuts ? "Global shortcuts · On" : "Global shortcuts · Off";selected:root.hdr-shortcuts;enabled:root.hdr-available;activated=>{root.action("hdr-shortcuts","");}}
+                                if root.hdr-shortcuts: VerticalLayout {spacing:5px;
+                                    Label {text:"Enter a shortcut for each action. Leave a field empty to disable that shortcut.";wrap:word-wrap;color:Paint.muted;}
+                                    HorizontalLayout {alignment:start;spacing:8px;
+                                        VerticalLayout {spacing:3px;
+                                            Label {text:"Toggle primary HDR";}
+                                            InputField {hint:"Toggle primary HDR";value <=> root.hdr-shortcut-display;edited(_) => {root.hdr-shortcuts-dirty=true;}}
+                                        }
+                                        VerticalLayout {spacing:3px;
+                                            Label {text:"Cycle HDR mode";}
+                                            InputField {hint:"Cycle HDR mode";value <=> root.hdr-shortcut-mode;edited(_) => {root.hdr-shortcuts-dirty=true;}}
+                                        }
+                                        VerticalLayout {spacing:3px;
+                                            Label {text:"Pause or resume";}
+                                            InputField {hint:"Pause or resume";value <=> root.hdr-shortcut-pause;edited(_) => {root.hdr-shortcuts-dirty=true;}}
+                                        }
+                                    }
+                                    HorizontalLayout {alignment:start;spacing:8px;
+                                        KeyButton {text:"Save shortcuts";enabled:root.hdr-shortcuts-dirty;activated=>{root.action("hdr-shortcut-keys","save");}}
+                                        KeyButton {text:"Reset shortcuts";activated=>{root.action("hdr-shortcut-keys","reset");}}
+                                    }
+                                }
                             }
                         }
                         HorizontalLayout {spacing:8px;
                             Heading {text:"Games";font-size:20px;horizontal-stretch:1;}
+                            KeyButton {text:root.hdr-scanning ? "Finding games…" : "Find installed games";enabled:root.hdr-available && !root.hdr-scanning;activated=>{root.action("hdr-discover","");}}
                             KeyButton {text:"Add game…";enabled:root.hdr-available;activated=>{root.action("hdr-add-game","");}}
                         }
                         if root.hdr-games.length==0: Label {text:"Choose a game’s executable to switch HDR while it runs.";wrap:word-wrap;color:Paint.muted;}
                         for game in root.hdr-games: HorizontalLayout {spacing:8px;
-                            Label {text:game;overflow:elide;horizontal-stretch:1;}
-                            KeyButton {text:"Remove";help:"Remove "+game;activated=>{root.action("hdr-remove-game",game);}}
+                            Label {text:game.name;overflow:elide;horizontal-stretch:1;}
+                            KeyButton {text:"Manage";selected:root.hdr-game-id==game.id;help:"Manage "+game.name;activated=>{root.action("hdr-manage",game.id);}}
+                            KeyButton {text:"Remove";help:"Remove "+game.name;activated=>{root.action("hdr-remove-game",game.id);}}
+                        }
+                        if root.hdr-game-id != "": VerticalLayout {spacing:6px;
+                            HorizontalLayout {alignment:start;spacing:8px;
+                                InputField {width:150px;hint:"Start delay (seconds)";value<=>root.hdr-game-before;}
+                                InputField {width:150px;hint:"End delay (seconds)";value<=>root.hdr-game-after;}
+                                KeyButton {text:"Save delays";activated=>{root.action("hdr-timing",root.hdr-game-id);}}
+                            }
+                            HorizontalLayout {alignment:start;spacing:8px;
+                                KeyButton {text:"Start with HDR";enabled:root.hdr-game-launchable && root.hdr-enabled;activated=>{root.action("hdr-launch",root.hdr-game-id);}}
+                                KeyButton {text:root.hdr-game-auto;enabled:root.hdr-game-launchable;activated=>{root.action("hdr-windows-auto",root.hdr-game-id);}}
+                                KeyButton {text:root.hdr-game-rtx;enabled:root.hdr-game-launchable;activated=>{root.action("hdr-nvidia",root.hdr-game-id);}}
+                            }
+                            if !root.hdr-game-launchable: KeyButton {text:"Choose game executable…";activated=>{root.action("hdr-game-exe",root.hdr-game-id);}}
+                            if root.hdr-game-launchable: HorizontalLayout {alignment:start;spacing:8px;
+                                KeyButton {text:"Save HDR shortcut…";activated=>{root.action("hdr-shortcut-file",root.hdr-game-id);}}
+                                KeyButton {text:root.hdr-mod-working ? "Checking HDR mods…" : "Find or remove HDR mod";enabled:!root.hdr-mod-working;activated=>{root.action("hdr-mod",root.hdr-game-id);}}
+                            }
+                        }
+                        if root.hdr-discovered.length > 0: ListView {height:168px;
+                            for game in root.hdr-discovered: HorizontalLayout {height:34px;spacing:8px;
+                                Label {text:game.name;overflow:elide;horizontal-stretch:1;}
+                                KeyButton {text:game.selected ? "Added" : "Add";enabled:!game.selected;help:"Add "+game.name;activated=>{root.action("hdr-import",game.id);}}
+                            }
                         }
                         Rectangle {height:1px;background:Paint.rule;}
                         Heading {text:"Video playback";font-size:20px;}
-                        Label {text:"Use the mpv signal script for confirmed HDR playback in mpv or Stremio with custom mpv configuration. The Nuvio Desktop source adapter reports the same playback state.";wrap:word-wrap;}
+                        Label {text:"Open your player normally. RockyKit uses decoded video information when available and explicit HDR labels in supported players.";wrap:word-wrap;}
                         HorizontalLayout {alignment:start;spacing:6px;
                             KeyButton {text:root.hdr-video-enabled ? "Video detection · On" : "Video detection · Off";selected:root.hdr-video-enabled;enabled:root.hdr-available;activated=>{root.action("hdr-video","");}}
                             KeyButton {text:"Export mpv script…";enabled:root.hdr-available;activated=>{root.action("hdr-mpv-script","");}}
-                            KeyButton {text:root.hdr-title-hints ? "Player title hints · On" : "Player title hints · Off";selected:root.hdr-title-hints;enabled:root.hdr-available;activated=>{root.action("hdr-title-hints","");}}
+                            KeyButton {text:root.hdr-title-hints ? "HDR media labels · On" : "HDR media labels · Off";selected:root.hdr-title-hints;enabled:root.hdr-available && root.hdr-video-enabled;activated=>{root.action("hdr-title-hints","");}}
                         }
-                        if root.hdr-title-hints: Label {text:"Title hints use HDR labels in supported player window titles.";wrap:word-wrap;color:Paint.muted;}
+                        if root.hdr-title-hints && root.hdr-video-enabled: HorizontalLayout {alignment:start;spacing:8px;
+                            KeyButton {text:"Add another player…";enabled:root.hdr-available;activated=>{root.action("hdr-add-player","");}}
+                        }
+                        for player in root.hdr-extra-players: HorizontalLayout {spacing:8px;
+                            Label {text:player.name;overflow:elide;horizontal-stretch:1;}
+                            KeyButton {text:"Remove";help:"Remove "+player.name;activated=>{root.action("hdr-remove-player",player.id);}}
+                        }
+                        HorizontalLayout {alignment:start;
+                            KeyButton {text:"Fullscreen only";selected:root.hdr-fullscreen;enabled:root.hdr-available && root.hdr-video-enabled;activated=>{root.action("hdr-fullscreen","");}}
+                            KeyButton {text:"RTX Video HDR";selected:root.hdr-rtx-video;enabled:root.hdr-available && root.hdr-video-enabled;activated=>{root.action("hdr-rtx-video","");}}
+                        }
+                        if root.hdr-available && root.hdr-video-enabled: Label {text:"With a compatible browser extension, fullscreen playback on the sites you select can turn on HDR, even for SDR video.";wrap:word-wrap;color:Paint.muted;}
+                        if root.hdr-available && root.hdr-video-enabled: HorizontalLayout {alignment:start;spacing:5px;
+                            for site in root.hdr-sites: KeyButton {text:site.name;selected:site.selected;activated=>{root.action("hdr-site",site.id);}}
+                        }
                     }
                     if !root.library && root.page!="settings" && root.page!="system" && root.page!="image" && root.page!="large-type" && !root.export-page: VerticalLayout {spacing:10px;
                         Label {text:root.tool-copy;wrap:word-wrap;color:Paint.muted;}

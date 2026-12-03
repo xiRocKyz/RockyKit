@@ -189,6 +189,9 @@ impl State {
     }
     fn show(&mut self, ui: &Workbench) {
         let page = self.page().to_owned();
+        if page != "system" && ui.get_page() == "system" {
+            crate::hdr::ui::leave(ui);
+        }
         ui.set_page(page.as_str().into());
         ui.set_filter_text("".into());
         ui.set_category("All".into());

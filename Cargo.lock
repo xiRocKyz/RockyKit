@@ -1927,6 +1927,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48ce8546b993eaf241d69ded33b1be6d205dd9857ec879d9d18bd05d3676e144"
 
 [[package]]
+name = "huedra-core"
+version = "0.1.0"
+source = "git+https://github.com/apixelsnet/huedra?rev=cf794e03f36a52adcf24d44a5c5b4935a6fe8873#cf794e03f36a52adcf24d44a5c5b4935a6fe8873"
+dependencies = [
+ "minisign-verify",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "huedra-win"
+version = "0.1.0"
+source = "git+https://github.com/apixelsnet/huedra?rev=cf794e03f36a52adcf24d44a5c5b4935a6fe8873#cf794e03f36a52adcf24d44a5c5b4935a6fe8873"
+dependencies = [
+ "huedra-core",
+ "thiserror 2.0.21",
+ "windows",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2904,6 +2926,12 @@ name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
+
+[[package]]
+name = "minisign-verify"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
 
 [[package]]
 name = "miniz_oxide"
@@ -4184,6 +4212,8 @@ dependencies = [
  "directories",
  "exmex",
  "getrandom 0.4.3",
+ "huedra-core",
+ "huedra-win",
  "i-slint-backend-testing",
  "ico",
  "image",

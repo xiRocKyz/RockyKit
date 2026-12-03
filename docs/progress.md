@@ -73,3 +73,43 @@ Added a System workspace and a headless notification-area watcher for Windows. I
 **Native verification.** All 43 release tests passed, and the rebuilt Windows executable opened a responsive window through the System launch path. Windows desktop tests covered watcher startup, status, stop, local pipe sender identity and read-only display discovery. A two-second idle sample in game-only mode recorded 0 ms of watcher-thread CPU. Real mpv decoded verified SDR, PQ and HLG clips and cleared its HDR signal at end-of-file with keep-open enabled. The local pipe also carried the expected SDR, HDR and SDR sequence. Both player source patches passed apply checks against their pinned revisions. Full playback tests in Stremio and Nuvio and physical switching on an HDR-capable display remain open.
 
 **Browser verification.** This round exercised the native Windows application and player transport. Browser extension behavior was outside the integration tests.
+
+## HDR features and Windows resource use
+
+Reused Huedra’s Valve KeyValues parser and adapted its library discovery, fullscreen assessment and batched display changes. System can import Steam and Epic games, select always-on HDR for the primary or all displays, require fullscreen video and opt into individual streaming sites. The tray can toggle each HDR-capable display. The watcher subscribes only to relevant events and retains signed-in session checks for the local player pipe.
+
+**Native verification.** The locked release built with Rust 1.100.1 and MSVC. The standard test run passed 39 tests. All 48 passed with the optional PDF and media components and desktop checks. Windows 11 build 26300.9974 with an RTX 5080 identified the DQO27360 and DFI27360 as HDR-capable. The interactive primary-display test verified an SDR-to-HDR switch and restoration on quit. Windows reported HDR after 838 ms and returned to SDR 838 ms after the stop request in the measured run. A selected test executable enabled physical HDR, kept it after minimizing and losing foreground focus, and returned the display to SDR after exit.
+
+**Playback verification.** Real mpv and the signed Stremio 5.0.28 Rust shell played local SDR, PQ and HLG fixtures with the exported script. Stremio used a loopback test page to drive its built-in player. SDR left the display in SDR, and PQ and HLG enabled it and released HDR at end-of-file. Stremio held HDR during pause. The pinned Nuvio bridge compiled with MSVC and WebView2 1.0.4370.26. A JVM harness ran the patched bridge with Nuvio’s bundled libmpv and verified the same SDR, PQ and HLG signals, including pause and cleanup at end-of-file. The full installed Nuvio app, the Huedra browser extension, sleep and wake, and monitor reconnect remain open checks.
+
+**Performance verification.** The software renderer used about 30 MiB working set, versus 82–145 MiB with the GPU renderer on this PC, and became the default. The updated headless watcher used roughly 14 MiB working set with no CPU time recorded during ten-second idle samples. Two three-second samples during standalone mpv playback also recorded 0 ms CPU in the watcher. [Performance measurements](performance.md)
+
+### Installed Nuvio 1.1.41
+
+Confirmed the original Nuvio process loaded its stock bridge while RockyKit was watching for playback. The patched bridge matched all 42 Java native exports and was tested with the same libmpv binary as the installed package. The installed launcher loaded the patched bridge from a separate working directory in both an isolated profile and the normal profile after a restart. [Nuvio setup](system-hdr.md#use-the-hdr-bridge-with-nuvio-1141-on-windows)
+
+The installed player's built-in playback test opened local seven-second SDR, PQ and HLG clips with the patched bridge and a temporary profile. The watcher left the displays in their original modes for SDR. PQ and HLG each activated HDR on the player's display, and Windows reported the original modes again at end-of-file. System now describes the browser extension generically.
+
+### Normal Nuvio launches and game controls
+
+Stock Nuvio 1.1.41 reported the same DXGI output space for SDR, HDR10 and HLG during playback with the desktop in SDR. The embedded mpv window exposes the current media label. The watcher now uses that label for explicit HDR indicators while giving decoded metadata priority when available. The stock-launch test kept SDR in SDR, activated HDR for labelled HDR10 and HLG clips, and restored both displays after the test player closed. The user's episode was outside the fixture test.
+
+RockyKit now uses the pinned upstream game discovery, process launch, mod and Windows graphics helpers. System has start and end delays, launch with HDR and shortcut export, per-executable graphics choices, and RenoDX and Luma lookup and installation controls. The release executable measured 26.3 MB. Catalog downloads happen only after a mod lookup. Regular game and video watching remain event-driven. The opt-in RTX Video HDR rule checks active audio while a supported player is fullscreen.
+
+The locked release passed 38 standard tests and all 49 tests with the optional components and desktop checks enabled. Desktop checks verified a game’s start delay, post-exit hold and pre-launch HDR on physical displays. The primary-display test measured activation after 698 ms and restoration after 1,039 ms. The watcher thread recorded 0 ms of CPU time in the two-second idle sample. A temporary mod fixture verified file replacement and restoration from its backup. Actual driver-profile writes and mod installation in a real game remain open verification.
+
+### Automatic setup across desktop video players
+
+Automatic HDR now stages its decoded-transfer script in the standard per-user mpv and mpv.net profiles. Compatible Stremio releases can load a small RockyKit profile when no custom mpv configuration was selected. Setup never replaces an existing player file. Disabling video detection removes only the files matching RockyKit's original contents. The generated scripts run inside the player and reuse the watcher’s existing local pipe.
+
+HDR media labels are enabled by default for recognized desktop players. An explicit executable selection extends label detection to another player. Decoded SDR or HDR, including embedded mpv signals, takes precedence over inferred labels. Browser tabs keep their separate extension-marker rules.
+
+The stock mpv test loaded RockyKit’s automatically staged script from an isolated standard profile and switched for unlabelled PQ and HLG clips while leaving SDR in SDR. The signed Stremio 5.0.28 shell loaded RockyKit’s managed profile and reported HDR activation and release. The test restored Stremio’s pre-test profile state. Stock Nuvio 1.1.41 passed the SDR and labelled HDR10 and HLG fixture checks again.
+
+The final locked release passed all 52 test functions. The rerun exercised physical game timing, display restoration, stock Nuvio and stock mpv. Stremio’s physical test passed in the earlier run before its managed profile was enabled for the normal account. The updated watcher restarted and the standard mpv, mpv.net and Stremio files were verified in the signed-in profile.
+
+### Tray controls and repository cleanup
+
+The tray can change the same preferences as System and shows the effective on or off state of each switch. The tray restores automatic display changes and exits when its background features are off and the Workbench has closed. System supports editable keyboard shortcuts. The tray supports timed pauses and direct mode selection. The repository now contains the native Rust and Slint project. The earlier web prototype is in Git history, and machine-specific handover notes can stay outside the tracked tree.
+
+The standard release suite passed 41 tests. The optional component and Windows desktop run passed with the physical playback tests left opt-in. The System window opened successfully, and Windows accessibility exposed the live tray's on or off labels and mode, streaming and pause menus. The tray lifecycle test covered timed pause, manual resume, disabling Automatic HDR with a Workbench window present, keeping the tray alive for another enabled feature, and exiting when that last feature was turned off with the Workbench closed.

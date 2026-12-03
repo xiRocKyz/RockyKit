@@ -12,6 +12,16 @@ pub mod agent;
 #[cfg(windows)]
 mod display;
 #[cfg(windows)]
+mod graphics;
+#[cfg(windows)]
+pub(crate) mod launch;
+#[cfg(windows)]
+mod library;
+#[cfg(windows)]
+mod mods;
+#[cfg(windows)]
+mod player_setup;
+#[cfg(windows)]
 mod signal;
 #[cfg(windows)]
 mod startup;
@@ -27,8 +37,170 @@ const MAX_PREFS: u64 = 65_536;
 pub struct Preferences {
     pub enabled: bool,
     pub title_hints: bool,
+    pub video_labels_disabled: bool,
+    pub video_players: Vec<String>,
     pub video_disabled: bool,
     pub games: Vec<String>,
+    pub installed_games: Vec<InstalledGame>,
+    pub mode: Mode,
+    pub fullscreen_video: bool,
+    pub streaming_sites: BTreeSet<StreamingSite>,
+    pub shortcuts: bool,
+    #[cfg(windows)]
+    pub shortcut_keys: hdr_core::shortcut::Shortcuts,
+    pub rtx_video: bool,
+    pub game_timing: BTreeMap<String, GameTiming>,
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameTiming {
+    pub start_seconds: u16,
+    pub stop_seconds: u16,
+}
+
+impl GameTiming {
+    pub const MAX_SECONDS: u16 = 120;
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct InstalledGame {
+    pub name: String,
+    pub directory: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable: Option<String>,
+}
+
+impl InstalledGame {
+    fn valid(&self) -> bool {
+        use std::path::Component;
+        let path = Path::new(&self.directory);
+        !self.name.is_empty()
+            && self.name.len() <= 256
+            && self.directory.len() <= 2048
+            && path.is_absolute()
+            && path
+                .components()
+                .any(|part| matches!(part, Component::Normal(_)))
+            && !path
+                .components()
+                .any(|part| matches!(part, Component::ParentDir))
+    }
+
+    pub fn contains_executable(&self, executable: &str) -> bool {
+        // Adapted from Huedra's installed-game matching (Apache-2.0).
+        const HELPERS: &[&str] = &[
+            "unins",
+            "crashreport",
+            "crashhandler",
+            "crashpad",
+            "vc_redist",
+            "vcredist",
+            "dxsetup",
+            "dotnetfx",
+            "ue4prereqsetup",
+            "easyanticheat_setup",
+            "unitycrashhandler",
+        ];
+        let Some(relative) = executable.get(self.directory.len()..) else {
+            return false;
+        };
+        if !relative.starts_with(['\\', '/']) {
+            return false;
+        }
+        if Path::new(relative)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                HELPERS.iter().any(|prefix| {
+                    name.get(..prefix.len())
+                        .is_some_and(|part| part.eq_ignore_ascii_case(prefix))
+                })
+            })
+        {
+            return false;
+        }
+        executable
+            .get(..self.directory.len())
+            .is_some_and(|directory| same_path(directory, &self.directory))
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mode {
+    #[default]
+    Automatic,
+    Primary,
+    All,
+}
+
+impl Mode {
+    pub const ALL: [Self; 3] = [Self::Automatic, Self::Primary, Self::All];
+    pub fn next(self) -> Self {
+        match self {
+            Self::Automatic => Self::Primary,
+            Self::Primary => Self::All,
+            Self::All => Self::Automatic,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Automatic => "Automatic",
+            Self::Primary => "Always HDR on primary display",
+            Self::All => "Always HDR on all displays",
+        }
+    }
+}
+
+// The Huedra extension uses these keys in its window-title protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StreamingSite {
+    Netflix,
+    DisneyPlus,
+    PrimeVideo,
+    HboMax,
+    AppleTv,
+}
+
+impl StreamingSite {
+    pub const ALL: [Self; 5] = [
+        Self::Netflix,
+        Self::DisneyPlus,
+        Self::PrimeVideo,
+        Self::HboMax,
+        Self::AppleTv,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Netflix => "Netflix",
+            Self::DisneyPlus => "Disney+",
+            Self::PrimeVideo => "Prime Video",
+            Self::HboMax => "HBO Max",
+            Self::AppleTv => "Apple TV",
+        }
+    }
+
+    pub fn toggle_in(self, preferences: &mut Preferences) {
+        if !preferences.streaming_sites.remove(&self) {
+            preferences.streaming_sites.insert(self);
+        }
+    }
+
+    fn in_title(title: &str) -> Option<Self> {
+        let (_, marker) = title.split_once("\u{27E6}Video ")?;
+        match marker.split_once('\u{27E7}')?.0 {
+            "netflix" => Some(Self::Netflix),
+            "disney-plus" => Some(Self::DisneyPlus),
+            "prime-video" => Some(Self::PrimeVideo),
+            "hbo-max" => Some(Self::HboMax),
+            "apple-tv" => Some(Self::AppleTv),
+            _ => None,
+        }
+    }
 }
 
 impl Preferences {
@@ -47,7 +219,24 @@ impl Preferences {
         }
         let mut prefs: Self = serde_json::from_slice(&data).unwrap_or_default();
         prefs.games.retain(|game| valid_game(game));
+        prefs.video_players.retain(|path| valid_game(path));
+        prefs.video_players.truncate(MAX_GAMES);
         prefs.games.truncate(MAX_GAMES);
+        prefs.installed_games.retain(InstalledGame::valid);
+        prefs
+            .installed_games
+            .truncate(MAX_GAMES - prefs.games.len());
+        let mut timing = std::mem::take(&mut prefs.game_timing);
+        timing.retain(|key, value| {
+            (prefs.games.contains(key)
+                || prefs
+                    .installed_games
+                    .iter()
+                    .any(|game| game.directory == *key))
+                && value.start_seconds <= GameTiming::MAX_SECONDS
+                && value.stop_seconds <= GameTiming::MAX_SECONDS
+        });
+        prefs.game_timing = timing;
         prefs
     }
 
@@ -66,6 +255,28 @@ impl Preferences {
         file.flush()?;
         file.persist(path)?;
         Ok(())
+    }
+
+    pub fn game_count(&self) -> usize {
+        self.games.len() + self.installed_games.len()
+    }
+
+    pub fn watches_game(&self, executable: &str) -> bool {
+        self.game_id(executable).is_some()
+    }
+
+    pub fn game_id(&self, executable: &str) -> Option<&str> {
+        self.games
+            .iter()
+            .find(|path| same_path(path, executable))
+            .map(String::as_str)
+            .or_else(|| {
+                self.installed_games
+                    .iter()
+                    .filter(|game| game.contains_executable(executable))
+                    .max_by_key(|game| game.directory.len())
+                    .map(|game| game.directory.as_str())
+            })
     }
 }
 
@@ -93,7 +304,8 @@ pub fn valid_game(value: &str) -> bool {
 }
 
 pub fn same_path(left: &str, right: &str) -> bool {
-    left.eq_ignore_ascii_case(right) || left.to_lowercase() == right.to_lowercase()
+    left.eq_ignore_ascii_case(right)
+        || (!left.is_ascii() || !right.is_ascii()) && left.to_lowercase() == right.to_lowercase()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,13 +315,18 @@ pub enum Player {
     Nuvio,
     Legacy,
     Browser,
+    Custom,
 }
 
 impl Player {
     pub fn from_exe(name: &str) -> Option<Self> {
-        match name.to_ascii_lowercase().as_str() {
+        let mut buffer = [0u8; 24];
+        let name_bytes = buffer.get_mut(..name.len())?;
+        name_bytes.copy_from_slice(name.as_bytes());
+        name_bytes.make_ascii_lowercase();
+        match std::str::from_utf8(name_bytes).ok()? {
             "mpv.exe" | "mpvnet.exe" => Some(Self::Mpv),
-            "stremio.exe" | "stremio-shell.exe" => Some(Self::Stremio),
+            "stremio.exe" | "stremio-shell.exe" | "stremio-shell-ng.exe" => Some(Self::Stremio),
             "nuvio.exe" | "nuvio-player.exe" | "nuviodesktop.exe" => Some(Self::Nuvio),
             "vlc.exe"
             | "mpc-hc.exe"
@@ -119,7 +336,20 @@ impl Player {
             | "potplayer.exe"
             | "potplayer64.exe"
             | "potplayermini.exe"
-            | "potplayermini64.exe" => Some(Self::Legacy),
+            | "potplayermini64.exe"
+            | "kodi.exe"
+            | "smplayer.exe"
+            | "jellyfinmediaplayer.exe"
+            | "plex.exe"
+            | "plex htpc.exe"
+            | "wmplayer.exe"
+            | "mplayerc.exe"
+            | "mediaplayer.exe"
+            | "video.ui.exe"
+            | "kmplayer.exe"
+            | "kmplayer64.exe"
+            | "gom.exe"
+            | "gom64.exe" => Some(Self::Legacy),
             "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe"
             | "vivaldi.exe" => Some(Self::Browser),
             _ => None,
@@ -131,33 +361,82 @@ impl Player {
         if let Some(hdr) = signal {
             return self != Self::Browser && hdr;
         }
+        let label = || allow_hints && media_label_hdr(title);
         match self {
-            Self::Mpv if title.starts_with("[RockyKit SDR] ") => false,
-            Self::Mpv if title.starts_with("[RockyKit HDR] ") => true,
+            Self::Mpv | Self::Stremio => mpv_marker(title).unwrap_or_else(label),
             Self::Browser => title.contains("\u{27E6}HDR\u{27E7}"),
-            _ if allow_hints => title_hint(title),
-            _ => false,
+            Self::Nuvio => false,
+            _ => label(),
         }
     }
-}
 
-// Adapted from Huedra's title tokenization, Apache-2.0. See THIRD-PARTY-NOTICES.md.
-fn title_hint(title: &str) -> bool {
-    let mut previous = "";
-    for word in title
-        .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-    {
-        if ["hdr", "hdr10", "hdr10plus", "dovi", "hlg"]
-            .iter()
-            .any(|tag| word.eq_ignore_ascii_case(tag))
-            || (previous.eq_ignore_ascii_case("dolby") && word.eq_ignore_ascii_case("vision"))
+    pub fn video_wants_hdr(
+        self,
+        signal: Option<bool>,
+        title: &str,
+        fullscreen: bool,
+        prefs: &Preferences,
+    ) -> bool {
+        if self == Self::Browser
+            && fullscreen
+            && StreamingSite::in_title(title)
+                .is_some_and(|site| prefs.streaming_sites.contains(&site))
         {
             return true;
         }
+        (!prefs.fullscreen_video || fullscreen)
+            && self.requests_hdr(signal, title, !prefs.video_labels_disabled)
+    }
+}
+
+fn mpv_marker(title: &str) -> Option<bool> {
+    if title.starts_with("[RockyKit SDR] ") {
+        Some(false)
+    } else if title.starts_with("[RockyKit HDR] ") {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+// Adapted from the upstream title tokenization. Ignore URL parameters, directories and SDR conversions.
+fn media_label_hdr(label: &str) -> bool {
+    let path = if label.contains("://") {
+        label.split(['?', '#']).next().unwrap_or_default()
+    } else {
+        label
+    };
+    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    let decoded = name
+        .contains('%')
+        .then(|| crate::text_tools::render("url-codec", name, "", 1).ok())
+        .flatten();
+    let name = decoded
+        .as_deref()
+        .unwrap_or(name)
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    let mut previous = "";
+    let mut hdr = false;
+    for word in name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        if ["sdr", "hdr2sdr", "tonemapped"]
+            .iter()
+            .any(|s| word.eq_ignore_ascii_case(s))
+            || previous.eq_ignore_ascii_case("no") && word.eq_ignore_ascii_case("hdr")
+        {
+            return false;
+        }
+        hdr |= ["hdr", "hdr10", "hdr10plus", "hlg", "dovi"]
+            .iter()
+            .any(|s| word.eq_ignore_ascii_case(s))
+            || previous.eq_ignore_ascii_case("dolby") && word.eq_ignore_ascii_case("vision");
         previous = word;
     }
-    false
+    hdr
 }
 
 #[derive(Default)]
@@ -183,6 +462,16 @@ impl Ownership {
     pub fn clear_overrides(&mut self) {
         self.manual_override.clear();
         self.refused.clear();
+    }
+
+    pub fn retry_refusals(&mut self) {
+        self.refused.clear();
+    }
+
+    pub fn manual_change(&mut self, id: &str) {
+        self.leases.remove(id);
+        self.refused.remove(id);
+        self.manual_override.insert(id.to_owned());
     }
 
     pub fn retain_requests(&mut self, wanted: &BTreeSet<String>) {
@@ -239,6 +528,10 @@ mod tests {
     #[test]
     fn playback_signals_override_filename_guesses() {
         assert_eq!(Player::from_exe("Stremio.exe"), Some(Player::Stremio));
+        assert_eq!(
+            Player::from_exe("stremio-shell-ng.exe"),
+            Some(Player::Stremio)
+        );
         let nuvio = Player::from_exe("NUVIO.exe").unwrap();
         assert!(nuvio.requests_hdr(Some(true), "Nuvio", false));
         assert!(!nuvio.requests_hdr(Some(false), "Example.Dolby.Vision", true));
@@ -249,6 +542,53 @@ mod tests {
         assert!(!Player::Legacy.requests_hdr(None, "Example.BT.2020.HEVC", true));
         assert!(Player::Legacy.requests_hdr(None, "Example.Dolby.Vision", true));
         assert!(Player::Browser.requests_hdr(None, "\u{27E6}HDR\u{27E7}", false));
+    }
+
+    #[test]
+    fn hdr_v1_defaults_preserve_playback_and_streaming_requires_opt_in() {
+        let mut prefs: Preferences =
+            serde_json::from_str(r#"{"enabled":true,"games":[]}"#).unwrap();
+        let netflix = "\u{27E6}Video netflix\u{27E7} Movie";
+        let hdr = "\u{27E6}HDR\u{27E7} Movie";
+        assert!(prefs.mode == Mode::Automatic);
+        assert!(Player::Browser.video_wants_hdr(None, hdr, false, &prefs));
+        assert!(!Player::Browser.video_wants_hdr(None, netflix, true, &prefs));
+        prefs.streaming_sites.insert(StreamingSite::Netflix);
+        assert!(Player::Browser.video_wants_hdr(None, netflix, true, &prefs));
+        assert!(!Player::Browser.video_wants_hdr(None, netflix, false, &prefs));
+        assert!(!Player::Legacy.video_wants_hdr(None, netflix, true, &prefs));
+        prefs.fullscreen_video = true;
+        assert!(!Player::Stremio.video_wants_hdr(Some(true), "", false, &prefs));
+        assert!(Player::Stremio.video_wants_hdr(Some(true), "", true, &prefs));
+        prefs.title_hints = true;
+        assert!(!Player::Nuvio.video_wants_hdr(Some(false), "Example.HDR10", true, &prefs));
+    }
+
+    #[test]
+    fn matches_only_explicit_playback_labels() {
+        assert!(media_label_hdr(
+            "https://test.invalid/video%20HDR10.mkv?token=ignored"
+        ));
+        assert!(media_label_hdr("Movie.Dolby.Vision.mkv"));
+        assert!(media_label_hdr("Movie.HLG.mkv"));
+        assert!(!media_label_hdr(
+            "https://test.invalid/hdr10/movie.mkv?label=hdr"
+        ));
+        assert!(!media_label_hdr("Movie.HDR10.Converted.SDR.mkv"));
+        assert!(!media_label_hdr("Movie.2160p.HEVC.HDRip.mkv"));
+        let mut prefs = Preferences::default();
+        assert!(Player::Legacy.video_wants_hdr(
+            None,
+            "Movie.HDR10.mkv - VLC media player",
+            false,
+            &prefs
+        ));
+        assert!(Player::Custom.video_wants_hdr(None, "Movie.HLG.mkv", false, &prefs));
+        assert!(!Player::Browser.video_wants_hdr(None, "What is HDR10?", false, &prefs));
+        assert!(!Player::Legacy.video_wants_hdr(Some(false), "Movie.HDR10.mkv", false, &prefs));
+        prefs.video_labels_disabled = true;
+        assert!(!Player::Legacy.video_wants_hdr(None, "Movie.HDR10.mkv", false, &prefs));
+        assert!(Player::Mpv.video_wants_hdr(Some(true), "", false, &prefs));
     }
 
     #[test]

@@ -6,7 +6,7 @@ publish = false
 description = "Offline native desktop utility workbench"
 
 [dependencies]
-slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "unstable-winit-030"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif", "tiff"] }
@@ -30,6 +30,8 @@ ttf-parser = "0.25"
 unicode_names2 = "4"
 
 [target.'cfg(windows)'.dependencies]
+hdr-core = { package = "huedra-core", git = "https://github.com/apixelsnet/huedra", rev = "cf794e03f36a52adcf24d44a5c5b4935a6fe8873" }
+hdr-win = { package = "huedra-win", git = "https://github.com/apixelsnet/huedra", rev = "cf794e03f36a52adcf24d44a5c5b4935a6fe8873" }
 windows-sys = { version = "0.61", features = [
     "Win32_Devices_Display",
     "Win32_Graphics_Gdi",
@@ -42,6 +44,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
@@ -51,7 +54,9 @@ slint-build = "1.18"
 winresource = "0.1"
 
 [features]
+default = ["software"]
 software = ["slint/renderer-software", "slint/software-renderer-systemfonts"]
+gpu = ["slint/renderer-femtovg"]
 
 [profile.dev]
 debug = 0

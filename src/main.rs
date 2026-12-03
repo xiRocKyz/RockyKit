@@ -32,6 +32,16 @@ slint::include_modules!();
 fn main() -> Result<(), slint::PlatformError> {
     let launch = std::env::args_os().nth(1);
     #[cfg(windows)]
+    if launch.as_deref() == Some(std::ffi::OsStr::new("--hdr-launch")) {
+        let mut args = std::env::args_os()
+            .skip(2)
+            .map(|arg| arg.into_string().unwrap_or_default());
+        if let Some(id) = args.next() {
+            hdr::launch::run(&id, &args.collect::<Vec<_>>());
+        }
+        return Ok(());
+    }
+    #[cfg(windows)]
     if launch.as_deref() == Some(std::ffi::OsStr::new("--hdr-agent")) {
         if let Some(path) = hdr::Preferences::path() {
             hdr::agent::run(&path)
@@ -41,10 +51,10 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let ui = Workbench::new()?;
     ui.show()?;
+    #[cfg(windows)]
+    let _tray = hdr::agent::WorkbenchPresence::start();
     let state = Rc::new(RefCell::new(state::State::new(settings::Settings::path())));
     state.borrow_mut().init(&ui);
-    #[cfg(windows)]
-    hdr::ui::start_if_enabled();
     if launch.as_deref() == Some(std::ffi::OsStr::new("--system")) {
         state.borrow_mut().go(&ui, "system");
     }
@@ -103,6 +113,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 s.system_dark = *theme == Theme::Dark;
                 s.appearance(&ui);
             }
+            WindowEvent::Focused(true) if ui.get_page() == "system" => hdr::ui::refresh(&ui),
             _ => {}
         }
         EventResult::Propagate

@@ -2,11 +2,11 @@
 
 A native offline utility workbench built with Rust and Slint. Use Ctrl+K to open 85 tools. Inspect a PNG, JPEG, WebP, BMP, GIF or TIFF by dropping it on the window or choosing it in Image inspector. The worker reports progress and supports cancellation. Text inputs stay in memory. Appearance, pins and recent tool IDs are saved locally.
 
-**System** contains optional Windows features. Automatic HDR switching runs from the notification area for selected games and supported video players. [System and playback setup](docs/system-hdr.md)
+**System** contains optional Windows features. Its notification-area watcher switches HDR for selected games and supported video players. Automatic video detection sets up compatible mpv and Stremio profiles and uses explicit HDR media labels from Nuvio and other recognized players. System also offers game discovery, timing, HDR shortcuts and graphics controls. [System and playback setup](docs/system-hdr.md)
 
 ## Run and verify
 
-On this machine, double-click `target/release/rockykit.exe`. To rebuild using the project-local Rust and MinGW installations on D:, run these PowerShell commands from the project root.
+Double-click `target/release/rockykit.exe`, or run these PowerShell commands from the project root. The wrapper uses Rust under `.toolchain` when present and otherwise uses Cargo from `PATH`.
 
 ```powershell
 .\scripts\cargo.ps1 build --locked --release
@@ -14,7 +14,7 @@ On this machine, double-click `target/release/rockykit.exe`. To rebuild using th
 .\target\release\rockykit.exe
 ```
 
-On a configured Rust development machine, standard Cargo commands work directly. The Windows GNU build requires MinGW binutils including windres. MSVC builds require Visual Studio C++ tools and the Windows SDK. Runtime rendering uses the system graphics driver. See [coverage](docs/tool-coverage.md), [performance](docs/performance.md) and [the checkpoint](docs/continuation-checkpoint.md).
+On a configured Rust development machine, standard Cargo commands work directly. The Windows GNU build requires MinGW binutils including windres. MSVC builds require Visual Studio C++ tools and the Windows SDK. The default release uses Slint’s software renderer. Build with `--no-default-features --features gpu` to use the GPU renderer. See [coverage](docs/tool-coverage.md), [performance](docs/performance.md) and [the checkpoint](docs/continuation-checkpoint.md).
 
 ## PDF and video tools
 

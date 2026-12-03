@@ -69,6 +69,7 @@ impl Listener {
         let receiver = receiver as usize;
         let worker = thread::Builder::new()
             .name("hdr-signal".into())
+            .stack_size(64 * 1024)
             .spawn(move || {
                 receive(
                     pipe.as_raw_handle(),

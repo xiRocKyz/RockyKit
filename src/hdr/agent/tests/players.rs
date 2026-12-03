@@ -1,0 +1,160 @@
+use super::*;
+use std::{
+    env,
+    process::{Child, Stdio},
+};
+
+struct Fixture(Child);
+
+impl Fixture {
+    fn start(command: &mut Command) -> Self {
+        Self(
+            command
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if let Some(hwnd) = player_window(self.0.id()) {
+            unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while self.0.try_wait().ok().flatten().is_none() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn reached(wanted: Status, seconds: u64) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    loop {
+        if status() == Some(wanted) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+}
+
+fn with_watcher(check: impl FnOnce(&Path, &Path)) {
+    assert_eq!(env::var("ROCKYKIT_TEST_DISPLAY_SWITCH").as_deref(), Ok("1"));
+    let root = tempfile::tempdir().unwrap();
+    let prefs = root.path().join("hdr-v1.json");
+    Preferences {
+        enabled: true,
+        video_labels_disabled: true,
+        ..Default::default()
+    }
+    .save(&prefs)
+    .unwrap();
+    let agent_prefs = prefs.clone();
+    let host = thread::spawn(move || run(&agent_prefs));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        assert!(reached(Status::Watching, 5));
+        check(&prefs, root.path());
+    }));
+    let hwnd = window();
+    if !hwnd.is_null() {
+        unsafe { PostMessageW(hwnd, STOP, 0, 0) };
+    }
+    host.join().unwrap().unwrap();
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+#[test]
+#[ignore = "uses real mpv and switches a physical HDR display"]
+fn normally_started_mpv_reads_the_automatic_script() {
+    let Some(mpv) = env::var_os("ROCKYKIT_TEST_MPV_EXE") else {
+        return;
+    };
+    let clips = PathBuf::from(env::var_os("ROCKYKIT_TEST_HDR_CLIPS").unwrap());
+    with_watcher(|prefs, root| {
+        let roaming = root.join("Roaming");
+        super::super::super::player_setup::sync_profiles(prefs, &roaming, true);
+        for clip in ["sdr", "pq", "hlg"] {
+            let player = Fixture::start(
+                Command::new(&mpv)
+                    .env("MPV_HOME", roaming.join("mpv"))
+                    .args(["--no-terminal", "--keep-open=yes", "--profile=fast"])
+                    .arg(clips.join(format!("{clip}.mkv"))),
+            );
+            if clip == "sdr" {
+                assert!(!reached(Status::Active, 8), "SDR requested HDR");
+            } else {
+                assert!(reached(Status::Active, 6), "mpv did not report {clip}");
+                assert!(
+                    reached(Status::Watching, 12),
+                    "mpv did not release {clip} at end-of-file"
+                );
+            }
+            drop(player);
+            assert!(reached(Status::Watching, 4));
+        }
+    });
+}
+
+#[test]
+#[ignore = "uses a signed Stremio shell, a local fixture server, and an HDR display"]
+fn normally_started_stremio_reads_the_managed_profile() {
+    let Some(stremio) = env::var_os("ROCKYKIT_TEST_STREMIO_EXE").map(PathBuf::from) else {
+        return;
+    };
+    let server = env::var_os("ROCKYKIT_TEST_STREMIO_SERVER").unwrap();
+    let node = env::var_os("ROCKYKIT_TEST_NODE_EXE").unwrap();
+    let dirs = directories::BaseDirs::new().unwrap();
+    let roaming = dirs.config_dir();
+    let pointer = roaming.join("Stremio/mpv-config.txt");
+    assert!(!pointer.exists(), "Stremio already has a custom profile");
+    with_watcher(|prefs, root| {
+        struct Profile<'a>(&'a Path, &'a Path);
+        impl Drop for Profile<'_> {
+            fn drop(&mut self) {
+                super::super::super::player_setup::stremio_profile(self.0, self.1, false);
+            }
+        }
+        super::super::super::player_setup::stremio_profile(prefs, roaming, true);
+        let _profile = Profile(prefs, roaming);
+        assert_eq!(
+            std::fs::read_to_string(&pointer).unwrap(),
+            prefs
+                .with_file_name("hdr-playback-v1")
+                .join("stremio.conf")
+                .to_str()
+                .unwrap()
+        );
+        let _server = Fixture::start(Command::new(node).arg(server));
+        thread::sleep(Duration::from_millis(400));
+        let _shell = Fixture::start(
+            Command::new(&stremio)
+                .current_dir(stremio.parent().unwrap())
+                .env("WEBVIEW2_USER_DATA_FOLDER", root.join("WebView"))
+                .env("APPDATA", root.join("Account"))
+                .args([
+                    "--development",
+                    "--no-splash",
+                    "--webui-url=http://127.0.0.1:37987/",
+                    "--autoupdater-endpoint=http://127.0.0.1:37987/no-update",
+                ]),
+        );
+        assert!(
+            reached(Status::Active, 16),
+            "Stremio did not report HDR from its managed profile"
+        );
+        assert!(
+            reached(Status::Watching, 14),
+            "Stremio did not release HDR after playback"
+        );
+    });
+    assert!(!pointer.exists(), "Stremio fixture pointer was left behind");
+}
