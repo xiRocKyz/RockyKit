@@ -894,6 +894,46 @@ pub const TOOLS: &[Tool] = &[
         initial: "*/15 | 9-17 | * | * | MON-FRI",
         second: "",
     },
+    Tool {
+        id: "file-inspect",
+        name: "File inspector",
+        group: "Files",
+        description: "Check a file’s size and header signature, and preview its first 256 bytes in hex and ASCII.",
+        keywords: "identify file type metadata magic bytes mime hex viewer binary header",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    Tool {
+        id: "table-data",
+        name: "CSV and JSON converter",
+        group: "Developer",
+        description: "Convert CSV or TSV with a header row to JSON objects, or turn a JSON array of objects into a table. CSV and TSV cells stay text.",
+        keywords: "csv to json json to csv tsv delimiter spreadsheet table tab separated data",
+        modes: &["CSV → JSON", "JSON → CSV", "TSV → JSON", "JSON → TSV"],
+        initial: "",
+        second: "",
+    },
+    Tool {
+        id: "zip-create",
+        name: "ZIP creator",
+        group: "Files",
+        description: "Combine up to 64 files into a compressed ZIP archive. Each file goes at the top level of the archive.",
+        keywords: "archive compress pack bundle zip create files deflate",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    Tool {
+        id: "zip-list",
+        name: "ZIP inspector",
+        group: "Files",
+        description: "List names, file sizes and compressed sizes in a ZIP without extracting its contents.",
+        keywords: "archive browser list inspect zip contents directory file metadata compression",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
 ];
 
 pub fn positive_integer(value: &str, maximum: u32, label: &str) -> Result<u32, String> {
@@ -939,6 +979,9 @@ pub fn render(id: &str, input: &str, second: &str, mode: usize) -> Result<String
     }
     match id {
         "json" => format_json(input, mode == 1),
+        "file-inspect" | "zip-list" => Ok(String::new()),
+        "table-data" if input.is_empty() => Ok(String::new()),
+        "table-data" => crate::table_data::convert(input, mode),
         "words" => {
             let lines = if input.is_empty() {
                 0

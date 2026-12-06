@@ -32,6 +32,7 @@ pub struct State {
     drafts: HashMap<&'static str, Draft>,
     export_inputs: HashMap<&'static str, Vec<PathBuf>>,
     preview: usize,
+    local_file_job: Option<(&'static str, usize)>,
     pub system_dark: bool,
     quit_after_job: bool,
     pub cancel: Option<Arc<AtomicBool>>,
@@ -53,6 +54,7 @@ impl State {
             drafts: HashMap::new(),
             export_inputs: HashMap::new(),
             preview: 0,
+            local_file_job: None,
             system_dark: false,
             quit_after_job: false,
             cancel: None,
@@ -196,6 +198,8 @@ impl State {
         ui.set_filter_text("".into());
         ui.set_category("All".into());
         ui.set_notice("".into());
+        ui.set_output("".into());
+        ui.set_invalid(false);
         ui.set_can_back(self.at > 0);
         ui.set_can_forward(self.at + 1 < self.history.len());
         if page == "system" {
@@ -227,6 +231,9 @@ impl State {
                 t.modes.iter().map(|s| SharedString::from(*s)).collect(),
             ));
             self.result(ui);
+        } else {
+            ui.set_source("".into());
+            ui.set_secondary("".into());
         }
         let export_tool = ExportTool::from_id(self.page());
         ui.set_export_page(export_tool.is_some());
@@ -331,6 +338,9 @@ impl State {
         ui.set_dragging(false);
         match crate::file_drop::destination(self.page(), &paths) {
             Ok("image") => self.image(ui, paths.into_iter().next().unwrap()),
+            Ok(id @ ("file-inspect" | "table-data" | "zip-list")) => {
+                self.open_local_file(ui, id, paths.into_iter().next().unwrap());
+            }
             Ok("image-watermark") => {
                 let mut paths = paths;
                 paths.sort();
@@ -360,12 +370,15 @@ impl State {
                 }
             }
         }
-        let result = d
-            .generated
-            .clone()
-            .unwrap_or_else(|| tools::render(t.id, &d.text, &d.second, d.mode));
+        let rendered;
+        let result = if let Some(result) = &d.generated {
+            result
+        } else {
+            rendered = tools::render(t.id, &d.text, &d.second, d.mode);
+            &rendered
+        };
         ui.set_invalid(result.is_err());
-        ui.set_output(result.unwrap_or_else(|e| e).into());
+        ui.set_output(result.as_ref().unwrap_or_else(|e| e).as_str().into());
     }
     pub fn init(&mut self, ui: &Workbench) {
         self.system_dark = ui
@@ -459,6 +472,9 @@ impl State {
                 self.tabs.retain(|id| *id != value);
                 self.drafts.remove(value);
                 self.export_inputs.remove(value);
+                if self.local_file_job.is_some_and(|(id, _)| id == value) {
+                    self.cancel_job();
+                }
                 if value == "image" && !ui.get_export_running() {
                     self.cancel_job();
                     ui.set_preview(Default::default());
@@ -502,6 +518,9 @@ impl State {
             }
             "mode" | "edit" => {
                 if let Some(t) = tool(self.page()) {
+                    if self.local_file_job.is_some_and(|(id, _)| id == t.id) {
+                        self.cancel_job();
+                    }
                     if let Some(d) = self.drafts.get_mut(t.id) {
                         if action == "edit" {
                             let text = ui.get_source();
@@ -567,6 +586,94 @@ impl State {
             c.store(true, Ordering::Relaxed)
         }
     }
+
+    fn open_local_file(&mut self, ui: &Workbench, id: &'static str, path: PathBuf) {
+        if self.cancel.is_some() {
+            ui.set_notice("A task is already running.".into());
+            return;
+        }
+        self.go(ui, id);
+        let draft = self.drafts.get_mut(id).unwrap();
+        let mode = if id == "table-data" {
+            match crate::file_drop::table_mode(&path) {
+                Some(1) if draft.mode == 3 => 3,
+                mode => mode.unwrap_or(0),
+            }
+        } else {
+            draft.generated = None;
+            ui.set_invalid(false);
+            ui.set_output("".into());
+            0
+        };
+        self.local_file_job = Some((id, mode));
+        let token = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(token.clone());
+        ui.set_busy(true);
+        ui.set_progress(0);
+        ui.set_task_state("Reading file…".into());
+        let weak = ui.as_weak();
+        std::thread::spawn(move || {
+            let result = if token.load(Ordering::Relaxed) {
+                Err("File reading cancelled.")
+            } else {
+                match id {
+                    "table-data" => crate::local_file::read_table(&path),
+                    "zip-list" => crate::archive::inspect(&path),
+                    _ => crate::local_file::inspect(&path),
+                }
+            };
+            let _ = weak.upgrade_in_event_loop(move |ui| match result {
+                Ok(report) => ui.invoke_local_file_loaded(report.into(), true),
+                Err(message) => ui.invoke_local_file_loaded(message.into(), false),
+            });
+        });
+    }
+
+    pub fn local_file_loaded(&mut self, ui: &Workbench, text: &str, success: bool) {
+        let Some((id, mode)) = self.local_file_job.take() else {
+            return;
+        };
+        let cancelled = self
+            .cancel
+            .as_ref()
+            .is_some_and(|token| token.load(Ordering::Relaxed));
+        let message = if cancelled {
+            "File reading cancelled."
+        } else if success {
+            "File loaded."
+        } else {
+            text
+        };
+        if !cancelled && let Some(draft) = self.drafts.get_mut(id) {
+            if id == "table-data" {
+                if success {
+                    draft.text = text.into();
+                    draft.mode = mode;
+                    if self.page() == id {
+                        ui.set_notice("".into());
+                        ui.set_source(text.into());
+                        ui.set_mode(mode as i32);
+                    }
+                } else if self.page() == id {
+                    ui.set_notice(text.into());
+                }
+            } else {
+                draft.generated = Some(if success {
+                    Ok(text.into())
+                } else {
+                    Err(text.into())
+                });
+            }
+            if self.page() == id {
+                self.result(ui);
+            }
+        }
+        ui.set_busy(false);
+        ui.set_progress(if success && !cancelled { 100 } else { 0 });
+        ui.set_task_state(message.into());
+        self.action(ui, "finished", "");
+    }
+
     pub fn image(&mut self, ui: &Workbench, path: PathBuf) {
         if self.cancel.is_some() {
             ui.set_notice("An image is already processing.".into());
@@ -809,5 +916,27 @@ mod native_workbench {
         assert_eq!(ui.get_output(), uuid);
         state.action(&ui, "new-uuid", "");
         assert_ne!(ui.get_output(), uuid);
+
+        state.go(&ui, "table-data");
+        state.local_file_job = Some(("table-data", 2));
+        state.local_file_loaded(&ui, "Label\tID\nprivate draft\t0005", true);
+        assert_eq!(ui.get_mode(), 2);
+        assert!(ui.get_output().contains(r#""ID": "0005""#));
+        state.go(&ui, "file-inspect");
+        state.local_file_job = Some(("file-inspect", 0));
+        state.local_file_loaded(&ui, "Private report", true);
+        assert_eq!(ui.get_output(), "Private report");
+        state.go(&ui, "home");
+        assert!(ui.get_output().is_empty());
+        state.action(&ui, "close", "file-inspect");
+        state.go(&ui, "file-inspect");
+        assert!(ui.get_output().is_empty());
+        state.action(&ui, "close", "table-data");
+        state.go(&ui, "table-data");
+        assert!(ui.get_source().is_empty());
+        state.go(&ui, "home");
+        state.drop_files(&ui, vec!["source.csv".into(), "reference.pdf".into()]);
+        assert_eq!(ui.get_page(), "zip-create");
+        assert!(ui.get_export_ready());
     }
 }

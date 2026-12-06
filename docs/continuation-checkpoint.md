@@ -1,6 +1,6 @@
 # Continuation checkpoint
 
-The current registry has 85 native tools. Build and run using the README. The HDR test PC uses Rust 1.100.1 under `.toolchain` with the Visual Studio C++ tools and Windows SDK. The optional qpdf, FFmpeg and Poppler binaries live beside the release executable. Software is the default Slint renderer following the Windows comparison. [Performance](performance.md)
+The current registry has 89 native tools. Build and run using the README. The HDR test PC uses Rust 1.100.1 under `.toolchain` with the Visual Studio C++ tools and Windows SDK. The optional qpdf, FFmpeg and Poppler binaries live beside the release executable. Software is the default Slint renderer following the Windows comparison. [Performance](performance.md)
 
 The PDF tools cover merge, page extraction and reordering, rotation, visible-area crop, numbered footers, compression, images to PDF, single-page PNG rendering, batch PNG export to ZIP, a preflight report for page boxes, fonts and image resolution, and UTF-8 text extraction. Saddle-stitch booklet and sequential 2-, 4-, 6- and 9-up layouts are available for A4 and Letter. Single-sheet zines and deeper checks for spot colour, transparency and PDF/X remain open.
 
@@ -11,6 +11,8 @@ Image tools accept PNG, JPEG, WebP, BMP, GIF and TIFF with the first frame or pa
 Image effects now include mattes, carousel tiles, watermarks, shape masks, ordered dithering and seeded noise. Palette extractor reports dominant hex colours weighted by opacity. Colour blindness simulation covers three sRGB vision modes, and Palette generator includes triadic and tetradic harmonies. Image tracing, background removal, perspective correction and interactive pixel sampling remain open.
 
 The text tools now include transient scratchpad editing, large type, basic cipher decoding, and five-field cron expression building and explanation. Typography tools include unit conversion, Unicode lookups and font-file inspection. Compressed webfonts and Unicode keyword search remain open.
+
+File inspector, CSV and JSON converter, ZIP creator and ZIP inspector run natively. The Workbench routes file-picker and drag-and-drop selections through the same logic. CSV and TSV preserve cell text, and JSON-to-table conversion preserves numeric spelling. File and ZIP reports stay in their tabs. ZIP creator writes a new archive through the cancellable export worker. CSV cleaning, archive extraction, batch renaming and richer editors are catalog gaps. [Utility comparison](tool-coverage.md#jellykit-utility-comparison)
 
 Keep the existing native interaction checks in scope. The Windows file picker and PDF save flow passed a manual smoke test. Verify a physical Explorer-to-window drag, active-job cancellation, high-DPI layouts and screen readers. Profile scrolling and large image previews in both renderers. Review optional component licenses and notices before distribution. The retired React, Vite and Tauri sources remain available through the repository history.
 

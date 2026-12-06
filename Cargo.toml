@@ -16,7 +16,7 @@ num-bigint = "0.4"
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal","async-std"] }
 tempfile = "3"
 directories = "6"
-zip = { version = "9.9", default-features = false }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 regex = "1"
 sha2 = "0.11"
 getrandom = "0.4"
@@ -28,6 +28,7 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 exmex = "0.21"
 ttf-parser = "0.25"
 unicode_names2 = "4"
+csv = "1.4.0"
 
 [target.'cfg(windows)'.dependencies]
 hdr-core = { package = "huedra-core", git = "https://github.com/apixelsnet/huedra", rev = "cf794e03f36a52adcf24d44a5c5b4935a6fe8873" }

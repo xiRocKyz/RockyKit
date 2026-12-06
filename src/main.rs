@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod archive;
 mod cron;
 mod exports;
 mod file_drop;
@@ -7,6 +8,7 @@ mod hdr;
 mod image_effects;
 mod image_exports;
 mod images;
+mod local_file;
 mod pdf;
 mod pdf_booklet;
 mod pdf_poppler;
@@ -14,6 +16,7 @@ mod platform;
 mod settings;
 mod state;
 mod subtitles;
+mod table_data;
 mod text_formats;
 mod text_more;
 mod text_next;
@@ -77,6 +80,46 @@ fn main() -> Result<(), slint::PlatformError> {
                     app.borrow_mut().stage_export(&ui, tool, paths);
                 }
             }
+        } else if action == "save-table" && ui.get_page() == "table-data" {
+            let result = ui.get_output();
+            if ui.get_invalid() || result.is_empty() {
+                return;
+            }
+            let extension = match ui.get_mode() {
+                1 => "csv",
+                3 => "tsv",
+                _ => "json",
+            };
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Save to a new file")
+                .add_filter(extension, &[extension])
+                .set_file_name(format!("converted.{extension}"))
+                .save_file()
+            {
+                let message = match local_file::save_text(&path, result.as_str()) {
+                    Ok(()) => "Converted file saved.",
+                    Err(message) => message,
+                };
+                ui.set_notice(message.into());
+            }
+        } else if action == "open-file" {
+            let dialog = rfd::FileDialog::new();
+            let paths = match ui.get_page().as_str() {
+                "home" => dialog.pick_files(),
+                "file-inspect" => dialog.pick_file().map(|path| vec![path]),
+                "zip-list" => dialog
+                    .add_filter("ZIP", &["zip"])
+                    .pick_file()
+                    .map(|path| vec![path]),
+                "table-data" => dialog
+                    .add_filter("CSV, TSV and JSON", &["csv", "tsv", "json"])
+                    .pick_file()
+                    .map(|path| vec![path]),
+                _ => None,
+            };
+            if let Some(paths) = paths {
+                app.borrow_mut().drop_files(&ui, paths);
+            }
         } else if action == "file" {
             if ui.get_busy() {
                 return;
@@ -93,6 +136,14 @@ fn main() -> Result<(), slint::PlatformError> {
         } else {
             app.borrow_mut()
                 .action(&ui, action.as_str(), value.as_str());
+        }
+    });
+    let handle = ui.as_weak();
+    let app = state.clone();
+    ui.on_local_file_loaded(move |text, success| {
+        if let Some(ui) = handle.upgrade() {
+            app.borrow_mut()
+                .local_file_loaded(&ui, text.as_str(), success);
         }
     });
     let drops = Rc::new(RefCell::new(file_drop::FileDrop::default()));

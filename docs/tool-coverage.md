@@ -14,7 +14,7 @@ RockyKit also includes PDF text extraction for up to 64 selected pages in readin
 
 ## System HDR coverage
 
-The [System workspace](system-hdr.md) contains Windows features alongside the 85 Workbench tools.
+The [System workspace](system-hdr.md) contains Windows features alongside the 89 Workbench tools.
 
 | Huedra feature | RockyKit coverage |
 | --- | --- |
@@ -26,6 +26,18 @@ The [System workspace](system-hdr.md) contains Windows features alongside the 85
 | Global HDR and pause shortcuts | Configurable primary HDR, mode cycling and pause shortcuts. The tray supports indefinite pauses or four timed choices. |
 | Windows Auto HDR, NVIDIA RTX HDR and RTX Video HDR | Per-executable Auto HDR and RTX HDR settings. Optional display switching for RTX Video HDR when the driver setting is active. Global game defaults remain open. |
 | HDR mod discovery and installation | On-demand RenoDX and Luma catalog lookup, confirmed install and recorded removal with backups. Detects externally installed mods. Installation and removal on a real game remain unverified. |
+
+## JellyKit utility comparison
+
+| Catalog area | RockyKit coverage | Examples still open |
+| --- | --- | --- |
+| Files | File signature and hex preview, top-level ZIP creation, bounded ZIP directory listing, Workbench file routing | Selective ZIP extraction, folder archives, batch rename, duplicate file finder |
+| Data | CSV/TSV and JSON conversion with file open and save, precision-preserving JSON formatting | CSV editing, filtering, profiling, charting and cleanup |
+| PDF | Merge, extraction, reordering, rotation, compression, crop, page numbering, text and image exports | Interactive annotation, signing, irreversible redaction and forms |
+| Images | Conversion, resizing, cropping, compression, metadata stripping, stitching and effects | Layer-based editing and batch conversion |
+| Media | Trimming, GIF and frame export, audio tools, contact sheets and stream reports | Video crop, scale and recompression, screen and voice recording |
+
+The Workbench already has command search, pinned tools and recent tool IDs. [JellyKit catalog](https://jellykit.site/)
 
 ## Web tools
 

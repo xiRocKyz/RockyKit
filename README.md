@@ -1,6 +1,6 @@
 # RockyKit
 
-A native offline utility workbench built with Rust and Slint. Use Ctrl+K to open 85 tools. Inspect a PNG, JPEG, WebP, BMP, GIF or TIFF by dropping it on the window or choosing it in Image inspector. The worker reports progress and supports cancellation. Text inputs stay in memory. Appearance, pins and recent tool IDs are saved locally.
+A native offline utility workbench built with Rust and Slint. Use Ctrl+K to open 89 tools. Use **Open files…** on the Workbench or drop files onto the window. The worker reports progress and supports cancellation. Text inputs stay in memory. Appearance, pins and recent tool IDs are saved locally.
 
 **System** contains optional Windows features. Its notification-area watcher switches HDR for selected games and supported video players. Automatic video detection sets up compatible mpv and Stremio profiles and uses explicit HDR media labels from Nuvio and other recognized players. System also offers game discovery, timing, HDR shortcuts and graphics controls. [System and playback setup](docs/system-hdr.md)
 
@@ -23,6 +23,13 @@ Search for PDF organiser, Merge PDFs, Rotate PDF, Compress PDF, Video to GIF, Ex
 On Windows x64, run `.\scripts\install-components.ps1` once to install qpdf, FFmpeg and Poppler beside the release executable. Keep the components directory with the executable when moving it. The installer verifies the pinned archive checksums. The applications run offline after installation. To run the optional real-file tests use `.\scripts\cargo.ps1 test --release '--' '--include-ignored'`.
 
 From the Workbench, one PDF opens PDF organiser, multiple PDFs open Merge PDFs, a video opens Video to GIF, and a supported image opens Image inspector. A fresh selection replaces the staged files in that tab. Closing the tab clears the selection. Video trimmer saves an H.264 MP4 with AAC audio when present. Frame extractor saves one PNG at the requested timestamp.
+
+### Files and tabular data
+
+- **File inspector** reports size, a recognized header signature and the first 256 bytes in hex and ASCII. Single files without a dedicated workspace open here.
+- **CSV and JSON converter** takes pasted text or a UTF-8 CSV, TSV or JSON file. Delimited text needs a header row and keeps every cell as text. JSON needs an array of objects with the same unique keys and scalar values. Number spellings are preserved, and `null` becomes an empty field. Copy the result or save it to a new file. Inputs are limited to 65,536 UTF-16 units.
+- **ZIP creator** bundles up to 64 files and 2 GiB of total input as top-level entries with unique names. A mixed selection on the Workbench opens it automatically.
+- **ZIP inspector** lists names, compressed and original sizes, and encrypted entries in standard single-volume ZIPs with up to 4,096 entries and a 4 MiB directory. It reads directory metadata and leaves entry contents unopened.
 
 ### Additional PDF tools
 

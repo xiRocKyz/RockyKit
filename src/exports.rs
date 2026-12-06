@@ -25,6 +25,7 @@ pub enum FileKind {
     Image,
     Subtitle,
     Font,
+    Any,
     Generated,
 }
 
@@ -43,7 +44,7 @@ impl FileKind {
             Self::Image => &["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"],
             Self::Subtitle => &["srt", "vtt"],
             Self::Font => &["ttf", "otf", "ttc", "otc"],
-            Self::Generated => &[],
+            Self::Any | Self::Generated => &[],
         }
     }
 
@@ -55,6 +56,7 @@ impl FileKind {
             Self::Image => "Image",
             Self::Subtitle => "Subtitles",
             Self::Font => "OpenType and TrueType fonts",
+            Self::Any => "All files",
             Self::Generated => "Generated image",
         }
     }
@@ -118,6 +120,7 @@ impl ExportTool {
             "subtitle-convert" => ("subtitle-convert", FileKind::Subtitle, "srt"),
             "subtitle-burn" => ("subtitle-burn", FileKind::Video, "mp4"),
             "font-info" => ("font-info", FileKind::Font, "json"),
+            "zip-create" => ("zip-create", FileKind::Any, "zip"),
             "audio-info" => ("audio-info", FileKind::Audio, "json"),
             "video-info" => ("video-info", FileKind::Video, "json"),
             "audio-fade" => ("audio-fade", FileKind::Audio, "wav"),
@@ -150,7 +153,7 @@ impl ExportTool {
     pub fn multiple(&self) -> bool {
         matches!(
             self.id,
-            "pdf-merge" | "pdf-images" | "image-stitch" | "image-watermark"
+            "pdf-merge" | "pdf-images" | "image-stitch" | "image-watermark" | "zip-create"
         )
     }
 
@@ -158,8 +161,14 @@ impl ExportTool {
         self.input != FileKind::Generated
     }
 
-    pub fn accepts(&self, kind: FileKind) -> bool {
-        kind == self.input || self.id == "subtitle-burn" && kind == FileKind::Subtitle
+    pub fn accepts_path(&self, path: &Path) -> bool {
+        self.input == FileKind::Any
+            || match FileKind::of(path) {
+                Some(kind) => {
+                    kind == self.input || self.id == "subtitle-burn" && kind == FileKind::Subtitle
+                }
+                None => false,
+            }
     }
 
     pub fn validate_selection(&self, paths: &[PathBuf]) -> Result<(), &'static str> {
@@ -190,6 +199,13 @@ impl ExportTool {
         if self.id == "pdf-images" && !(1..=MAX_INPUTS).contains(&paths.len()) {
             return Err("Choose 1–64 images.");
         }
+        if self.input == FileKind::Any {
+            return if (1..=MAX_INPUTS).contains(&paths.len()) {
+                Ok(())
+            } else {
+                Err("Choose 1–64 files.")
+            };
+        }
         if self.id == "image-stitch"
             && !(2..=crate::image_exports::MAX_STITCH_INPUTS).contains(&paths.len())
         {
@@ -212,7 +228,7 @@ impl ExportTool {
                 FileKind::Image => "Choose a PNG, JPEG, WebP, BMP, GIF or TIFF.",
                 FileKind::Subtitle => "Choose an SRT or WebVTT file.",
                 FileKind::Font => "Choose a TTF, OTF, TTC or OTC font.",
-                FileKind::Generated => unreachable!(),
+                FileKind::Any | FileKind::Generated => unreachable!(),
             });
         }
         Ok(())
@@ -222,7 +238,9 @@ impl ExportTool {
         if !self.requires_files() {
             return None;
         }
-        if self.id == "image-watermark" {
+        if self.input == FileKind::Any {
+            rfd::FileDialog::new().pick_files()
+        } else if self.id == "image-watermark" {
             let pick = |title| {
                 rfd::FileDialog::new()
                     .set_title(title)
@@ -291,6 +309,7 @@ impl ExportTool {
             (_, FileKind::Image) => "Drop an image here",
             (_, FileKind::Subtitle) => "Drop an SRT or WebVTT file here",
             (_, FileKind::Font) => "Drop a TTF, OTF, TTC or OTC font here",
+            (_, FileKind::Any) => "Drop 1–64 files here",
             (_, FileKind::Generated) => "",
         }
     }
@@ -311,7 +330,13 @@ impl ExportTool {
             "pdf-render" | "pdf-render-zip" | "pdf-preflight" | "pdf-text" => {
                 engine("poppler", "Library/bin", "pdftoppm").map(Some)
             }
-            _ if matches!(self.input, FileKind::Image | FileKind::Generated) => Ok(None),
+            _ if matches!(
+                self.input,
+                FileKind::Image | FileKind::Any | FileKind::Generated
+            ) =>
+            {
+                Ok(None)
+            }
             _ if self.input == FileKind::Pdf => engine("qpdf", "bin", "qpdf").map(Some),
             _ => engine("ffmpeg", "bin", "ffmpeg").map(Some),
         }
@@ -625,6 +650,7 @@ fn convert_with_progress(
                 crate::subtitles::export(first, &tmp, b, subtitle_timing(a)?, cancel)?
             }
             "font-info" => crate::font_info::export(first, &tmp, cancel, progress)?,
+            "zip-create" => crate::archive::create(inputs, &tmp, cancel, progress)?,
             "image-tiles" => crate::image_exports::tiles(first, &tmp, a, b, cancel, progress)?,
             "image-carousel" => crate::image_exports::carousel(first, &tmp, a, cancel, progress)?,
             "image-stitch" => crate::image_exports::stitch(inputs, &tmp, a, cancel, progress)?,

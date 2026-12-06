@@ -123,3 +123,7 @@ The previous release failed to open a menu when the callback was delivered direc
 The reported movie met the fullscreen rule in stock Nuvio. Its playback window exposed no decoded transfer, HDR label or recognized HDR badge through Windows accessibility. The watcher now reports unavailable HDR evidence for visible Nuvio playback. The label parser also recognizes compact Dolby Vision names, Dolby Vision codec identifiers and the contextual `2160p.DV` naming pattern. Explicit SDR labels and decoded SDR retain precedence.
 
 The release test suite passed. RockyKit’s restarted watcher reported the missing format while the same movie continued playing fullscreen.
+
+## File and data utilities
+
+Added File inspector, CSV and JSON converter, ZIP creator and ZIP inspector for a total of 89 tools. The Workbench’s native file picker and drag-and-drop route CSV, TSV and JSON to the converter, ZIPs to the archive listing, unassigned single files to the header inspector, and mixed selections to the archive creator. The converter keeps delimited cells as text and reads JSON numbers without floating-point conversion. Reports and data drafts are transient. ZIP creation uses the existing progress, cancellation and safe publication workflow.
