@@ -69,6 +69,8 @@ const NIN_KEYSELECT: u32 = NIN_SELECT | 1; // shellapi.h combines NIN_SELECT wit
 const DEBOUNCE: usize = 1;
 const GAME_TIMING: usize = 2;
 const PAUSE_TIMER: usize = 3;
+const NUVIO_PLAYBACK_TIMER: usize = 4;
+const NUVIO_PLAYBACK_INTERVAL_MS: u32 = 1_500;
 const SYNCHRONIZE: u32 = 0x0010_0000;
 const MAX_WATCHES: usize = 32;
 const OPEN_SYSTEM: u32 = 1;
@@ -305,7 +307,14 @@ unsafe extern "system" fn on_event(
     _: u32,
     _: u32,
 ) {
-    if EVENT_PENDING.get() || hwnd.is_null() || object != 0 || child != 0 {
+    if EVENT_PENDING.get()
+        || hwnd.is_null()
+        || child != CHILDID_SELF as i32
+        || object != OBJID_WINDOW
+            && !(object == OBJID_CLIENT
+                && event == EVENT_OBJECT_NAMECHANGE
+                && class_is(hwnd, b"mpv"))
+    {
         return;
     }
     // Avoid location notifications for moving controls inside a watched player.
@@ -333,6 +342,12 @@ fn pid(hwnd: HWND) -> u32 {
     let mut process = 0;
     unsafe { GetWindowThreadProcessId(hwnd, &mut process) };
     process
+}
+
+fn visible_window(hwnd: HWND, process: u32) -> bool {
+    !hwnd.is_null()
+        && pid(hwnd) == process
+        && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
 }
 
 fn executable(process: HANDLE) -> Option<String> {
@@ -372,7 +387,17 @@ fn class_is(hwnd: HWND, expected: &[u8]) -> bool {
 const NUVIO_PLAYER_CLASS: &[u8] = b"NuvioPlayerBridgeContainerWindow";
 
 fn nuvio_mpv(hwnd: HWND) -> bool {
-    class_is(hwnd, b"mpv") && class_is(unsafe { GetParent(hwnd) }, NUVIO_PLAYER_CLASS)
+    let mut parent = unsafe { GetParent(hwnd) };
+    for _ in 0..4 {
+        if parent.is_null() {
+            break;
+        }
+        if class_is(parent, NUVIO_PLAYER_CLASS) {
+            return true;
+        }
+        parent = unsafe { GetParent(parent) };
+    }
+    false
 }
 
 #[derive(Default)]
@@ -383,6 +408,10 @@ struct Playback {
 }
 
 impl Playback {
+    fn has_nuvio_playback(&self) -> bool {
+        self.nuvio_video || self.transfer.is_some()
+    }
+
     fn evidence(self, pipe: Option<bool>) -> Option<bool> {
         self.transfer.or(pipe).or(self.label)
     }
@@ -408,7 +437,7 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
         remaining: usize,
         pid: u32,
         signal: Option<bool>,
-        labelled_hdr: bool,
+        label: Option<bool>,
         player: Player,
         labels: bool,
         nuvio_video: bool,
@@ -417,16 +446,26 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
         let state = unsafe { &mut *(param as *mut Children) };
         state.remaining -= 1;
         if pid(hwnd) == state.pid {
-            if let Some(signal) = direct_signal(hwnd) {
+            let visible = unsafe { IsWindowVisible(hwnd) != 0 };
+            if let Some(signal) = direct_signal(hwnd)
+                && (state.player != Player::Nuvio || visible)
+            {
                 state.signal = Some(signal || state.signal == Some(true));
-            } else if unsafe { IsWindowVisible(hwnd) != 0 } && class_is(hwnd, b"mpv") {
+            } else if visible && class_is(hwnd, b"mpv") {
                 let nuvio_video = state.player == Player::Nuvio && nuvio_mpv(hwnd);
                 state.nuvio_video |= nuvio_video;
                 let label = title(hwnd);
                 if let Some(signal) = super::mpv_marker(&label) {
                     state.signal = Some(signal || state.signal == Some(true));
                 } else if state.labels && (state.player != Player::Nuvio || nuvio_video) {
-                    state.labelled_hdr |= super::media_label_hdr(&label);
+                    let range = if state.player == Player::Nuvio {
+                        super::media_label_range(&label)
+                    } else {
+                        super::media_label_hdr(&label).then_some(true)
+                    };
+                    if state.label != Some(false) {
+                        state.label = range.or(state.label);
+                    }
                 }
             }
         }
@@ -436,7 +475,7 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
         remaining: 256,
         pid: pid(hwnd),
         signal: None,
-        labelled_hdr: false,
+        label: None,
         player,
         labels,
         nuvio_video: false,
@@ -444,7 +483,7 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
     unsafe { EnumChildWindows(hwnd, Some(child), (&raw mut state) as LPARAM) };
     Playback {
         transfer: state.signal,
-        label: state.labelled_hdr.then_some(true).or(playback.label),
+        label: state.label.or(playback.label),
         nuvio_video: state.nuvio_video,
     }
 }
@@ -518,6 +557,7 @@ struct Agent {
     pause_until: Option<Instant>,
     stopping: bool,
     timer: bool,
+    nuvio_playback_timer: bool,
     force: bool,
     status: Status,
     tray_active: bool,
@@ -633,7 +673,7 @@ impl Agent {
                     && GetWindow(hwnd, GW_OWNER).is_null()
             } {
                 let owner = pid(hwnd);
-                if owner != 0 && !scan.windows.iter().any(|&(_, other)| other == owner) {
+                if owner != 0 {
                     scan.windows.push((hwnd, owner));
                 }
             }
@@ -644,8 +684,12 @@ impl Agent {
             remaining: 512,
         };
         unsafe { EnumWindows(Some(collect), (&raw mut scan) as LPARAM) };
+        let mut seen = BTreeSet::new();
         for (window, owner) in scan.windows {
-            if !self.watches.iter().any(|watch| watch.pid == owner) {
+            let existing = self.watches.iter().find(|watch| watch.pid == owner);
+            if existing.is_some_and(|watch| watch.player == Some(Player::Nuvio))
+                || existing.is_none() && seen.insert(owner)
+            {
                 self.remember_window(window, owner);
             }
         }
@@ -666,6 +710,14 @@ impl Agent {
 
     fn remember_window(&mut self, hwnd: HWND, pid: u32) {
         if let Some(watch) = self.watches.iter_mut().find(|watch| watch.pid == pid) {
+            if watch.player == Some(Player::Nuvio)
+                && hwnd != watch.window
+                && visible_window(watch.window, pid)
+                && format_signal(watch.window, Player::Nuvio, false).has_nuvio_playback()
+                && !format_signal(hwnd, Player::Nuvio, false).has_nuvio_playback()
+            {
+                return;
+            }
             watch.window = hwnd;
             return;
         }
@@ -773,6 +825,7 @@ impl Agent {
         let mut next = self.after_exit.values().min().copied();
         let mut wanted: BTreeSet<_> = self.after_exit.keys().cloned().collect();
         let mut nuvio_format_unavailable = false;
+        let mut watch_nuvio_labels = false;
         for watch in &mut self.watches {
             if watch.prelaunch {
                 continue;
@@ -787,9 +840,7 @@ impl Agent {
                 next = Some(next.map_or(start, |other| other.min(start)));
                 false
             });
-            let alive = pid(watch.window) == watch.pid;
-            let visible = alive
-                && unsafe { IsWindowVisible(watch.window) != 0 && IsIconic(watch.window) == 0 };
+            let visible = visible_window(watch.window, watch.pid);
             // Prefer authoritative metadata and skip title reads until an opted-in application is relevant.
             let mut monitor = None;
             let hdr_video = visible
@@ -797,7 +848,11 @@ impl Agent {
                     let playback =
                         format_signal(watch.window, player, !self.prefs.video_labels_disabled);
                     let observed_nuvio = playback.nuvio_video;
-                    let signal = playback.evidence(watch.playback_signal);
+                    let pipe = watch
+                        .playback_signal
+                        .filter(|_| player != Player::Nuvio || observed_nuvio);
+                    let uses_nuvio_label = observed_nuvio && playback.transfer.or(pipe).is_none();
+                    let signal = playback.evidence(pipe);
                     let title = if signal.is_none()
                         && matches!(player, Player::Browser | Player::Legacy | Player::Custom)
                         && (!self.prefs.video_labels_disabled || player == Player::Browser)
@@ -821,10 +876,11 @@ impl Agent {
                         let check = now + Duration::from_secs(2);
                         next = Some(next.map_or(check, |other| other.min(check)));
                     }
-                    nuvio_format_unavailable |= observed_nuvio
-                        && signal.is_none()
+                    let check_nuvio_label = uses_nuvio_label
                         && !self.prefs.video_labels_disabled
                         && (!self.prefs.fullscreen_video || fullscreen);
+                    watch_nuvio_labels |= check_nuvio_label;
+                    nuvio_format_unavailable |= check_nuvio_label && signal.is_none();
                     player.video_wants_hdr(signal, &title, fullscreen, &self.prefs)
                         || self.rtx_video
                             && fullscreen
@@ -841,6 +897,20 @@ impl Agent {
                     watch.game_triggered |= game;
                     wanted.insert(gdi.clone());
                 }
+            }
+        }
+        if watch_nuvio_labels != self.nuvio_playback_timer {
+            self.nuvio_playback_timer = watch_nuvio_labels
+                && unsafe {
+                    SetTimer(
+                        self.hwnd,
+                        NUVIO_PLAYBACK_TIMER,
+                        NUVIO_PLAYBACK_INTERVAL_MS,
+                        None,
+                    ) != 0
+                };
+            if !watch_nuvio_labels {
+                unsafe { KillTimer(self.hwnd, NUVIO_PLAYBACK_TIMER) };
             }
         }
         unsafe {
@@ -1587,6 +1657,7 @@ pub fn run(path: &Path) -> io::Result<()> {
         pause_until: None,
         stopping: false,
         timer: false,
+        nuvio_playback_timer: false,
         force: false,
         status: Status::Watching,
         tray_active,
@@ -1622,6 +1693,9 @@ pub fn run(path: &Path) -> io::Result<()> {
                 agent.refresh(force);
             }
             WM_TIMER if message.wParam == GAME_TIMING => agent.refresh(true),
+            WM_TIMER if message.wParam == NUVIO_PLAYBACK_TIMER && agent.nuvio_playback_timer => {
+                agent.refresh(false)
+            }
             WM_TIMER if message.wParam == PAUSE_TIMER => {
                 if agent
                     .pause_until

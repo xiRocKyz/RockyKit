@@ -127,3 +127,9 @@ The release test suite passed. RockyKit’s restarted watcher reported the missi
 ## File and data utilities
 
 Added File inspector, CSV and JSON converter, ZIP creator and ZIP inspector for a total of 89 tools. The Workbench’s native file picker and drag-and-drop route CSV, TSV and JSON to the converter, ZIPs to the archive listing, unassigned single files to the header inspector, and mixed selections to the archive creator. The converter keeps delimited cells as text and reads JSON numbers without floating-point conversion. Reports and data drafts are transient. ZIP creation uses the existing progress, cancellation and safe publication workflow.
+
+## HDR evidence across Nuvio episodes
+
+The watcher keeps the visible Nuvio playback window when the same process shows an auxiliary window. It checks late or silent label changes every 1.5 seconds during eligible label-based playback. The label reader handles slash-separated release data, combined Dolby Vision and HDR tags, and explicit SDR or negated HDR tags. Tests cover changes on the same embedded player window, ignored hidden signals and decoded SDR taking precedence over a label. Stock Nuvio exposes no automatic transfer signal for an episode with no explicit label.
+
+The Windows release built and the suite reported 63 passes with installed components. After restarting only RockyKit, the reported episode was still fullscreen. The rebuilt watcher reported unavailable HDR evidence. The cached and direct player labels agreed and lacked explicit HDR markers, and the accessibility check found no HDR badge.

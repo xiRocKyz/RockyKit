@@ -401,60 +401,86 @@ fn mpv_marker(title: &str) -> Option<bool> {
 
 // Adapted from the upstream title tokenization. Ignore URL parameters, directories and SDR conversions.
 fn media_label_hdr(label: &str) -> bool {
-    let path = if label.contains("://") {
-        label.split(['?', '#']).next().unwrap_or_default()
+    media_label_range(label) == Some(true)
+}
+
+fn media_label_range(label: &str) -> Option<bool> {
+    let (name, path) = if let Some((_, url)) = label.split_once("://") {
+        let url = url.split(['?', '#']).next()?;
+        let (_, path) = url.split_once('/')?;
+        (path.rsplit('/').next()?, true)
+    } else if label.contains('\\')
+        || label.starts_with('/')
+        || label.as_bytes().get(1) == Some(&b':') && label.contains('/')
+        || label
+            .match_indices('/')
+            .any(|(i, _)| !label[..i].ends_with(' ') || !label[i + 1..].starts_with(' '))
+    {
+        (label.rsplit(['/', '\\']).next()?, true)
     } else {
-        label
+        (label, false)
     };
-    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
     let decoded = name
         .contains('%')
         .then(|| crate::text_tools::render("url-codec", name, "", 1).ok())
         .flatten();
-    let name = decoded
-        .as_deref()
-        .unwrap_or(name)
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default();
+    let name = decoded.as_deref().unwrap_or(name);
+    let name = if path {
+        name.rsplit(['/', '\\']).next()?
+    } else {
+        name
+    };
     let mut previous = "";
     let mut hdr = false;
-    let mut dolby_vision_abbreviation = false;
     let mut video_resolution = false;
     for word in name
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
     {
-        if ["sdr", "hdr2sdr", "tonemapped"]
-            .iter()
-            .any(|s| word.eq_ignore_ascii_case(s))
-            || previous.eq_ignore_ascii_case("no") && word.eq_ignore_ascii_case("hdr")
-        {
-            return false;
-        }
-        hdr |= [
+        let marker = [
             "hdr",
             "hdr10",
             "hdr10plus",
             "hlg",
             "dovi",
             "dolbyvision",
+            "dvhdr",
+            "dvhdr10",
+            "dvhdr10plus",
+            "dovihdr",
             "dvhe",
             "dvh1",
             "dvav",
             "dva1",
             "dav1",
+            "smpte2084",
+            "st2084",
         ]
         .iter()
         .any(|s| word.eq_ignore_ascii_case(s))
-            || previous.eq_ignore_ascii_case("dolby") && word.eq_ignore_ascii_case("vision");
-        dolby_vision_abbreviation |= video_resolution && word.eq_ignore_ascii_case("dv");
+            || previous.eq_ignore_ascii_case("dolby") && word.eq_ignore_ascii_case("vision")
+            || ["smpte", "st"]
+                .iter()
+                .any(|tag| previous.eq_ignore_ascii_case(tag))
+                && word == "2084"
+            || video_resolution && word.eq_ignore_ascii_case("dv");
+        if ["sdr", "hdr2sdr", "tonemapped", "nonhdr", "nohdr"]
+            .iter()
+            .any(|s| word.eq_ignore_ascii_case(s))
+            || marker
+                && ["no", "non", "fake"]
+                    .iter()
+                    .any(|tag| previous.eq_ignore_ascii_case(tag))
+        {
+            return Some(false);
+        }
+        hdr |= marker;
         video_resolution |= ["1080p", "2160p", "4k", "uhd"]
             .iter()
             .any(|tag| word.eq_ignore_ascii_case(tag));
         previous = word;
     }
-    hdr || dolby_vision_abbreviation
+    hdr.then_some(true)
 }
 
 #[derive(Default)]
@@ -613,6 +639,33 @@ mod tests {
         prefs.video_labels_disabled = true;
         assert!(!Player::Legacy.video_wants_hdr(None, "Movie.HDR10.mkv", false, &prefs));
         assert!(Player::Mpv.video_wants_hdr(Some(true), "", false, &prefs));
+    }
+
+    #[test]
+    fn episode_labels_separate_explicit_hdr_sdr_and_missing_evidence() {
+        for label in [
+            "Example S01E01 · 2160p / HDR10+ / HEVC",
+            "Example.S01E02.2160p.DVHDR10.HEVC.mkv",
+            "Example S01E03 [SMPTE ST 2084]",
+        ] {
+            assert_eq!(media_label_range(label), Some(true), "{label}");
+        }
+        for label in [
+            "Example S01E04 · 2160p / HDR to SDR / HEVC",
+            "Example.S01E05.No.HDR10.mkv",
+        ] {
+            assert_eq!(media_label_range(label), Some(false), "{label}");
+        }
+        for label in [
+            "Example S01E06 2160p 10-bit HEVC BT.2020",
+            "https://hdr10.example.invalid",
+            "https://test.invalid/hdr10/episode.mkv?source=HLG",
+            "https://test.invalid/hdr10%2Fepisode.mkv",
+            "C:/HDR10/episode.mkv",
+            "/HDR10 / episode.mkv",
+        ] {
+            assert_eq!(media_label_range(label), None, "{label}");
+        }
     }
 
     #[test]

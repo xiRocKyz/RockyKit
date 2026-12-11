@@ -1,6 +1,78 @@
 use super::*;
 use std::{env, ffi::OsStr, process::Stdio};
 
+#[test]
+fn stock_window_tracks_each_episode_and_ignores_hidden_signals() {
+    let module = unsafe { GetModuleHandleW(null()) };
+    for class in [w!("NuvioPlayerBridgeContainerWindow"), w!("mpv")] {
+        let registered = unsafe {
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(DefWindowProcW),
+                hInstance: module,
+                lpszClassName: class,
+                ..Default::default()
+            })
+        };
+        assert_ne!(registered, 0);
+    }
+    let make_window = |class, parent, flags| {
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                class,
+                null(),
+                flags,
+                0,
+                0,
+                8,
+                8,
+                parent,
+                null_mut(),
+                module,
+                null(),
+            )
+        };
+        assert!(!hwnd.is_null());
+        hwnd
+    };
+    struct TestRoot(HWND);
+    impl Drop for TestRoot {
+        fn drop(&mut self) {
+            unsafe { DestroyWindow(self.0) };
+        }
+    }
+    let root = TestRoot(make_window(w!("STATIC"), null_mut(), WS_POPUP | WS_VISIBLE));
+    let container = make_window(
+        w!("NuvioPlayerBridgeContainerWindow"),
+        root.0,
+        WS_CHILD | WS_VISIBLE,
+    );
+    let wrapper = make_window(w!("STATIC"), container, WS_CHILD | WS_VISIBLE);
+    let player = make_window(w!("mpv"), wrapper, WS_CHILD | WS_VISIBLE);
+    let hidden = make_window(w!("mpv"), container, WS_CHILD);
+    assert_ne!(unsafe { SetPropW(hidden, SIGNAL, 1usize as HANDLE) }, 0);
+
+    let evidence = |labels| format_signal(root.0, Player::Nuvio, labels).evidence(None);
+    for (label, expected) in [
+        (w!("Example S01E01 / HDR10+ / HEVC"), Some(true)),
+        (w!("Example S01E02 2160p HEVC"), None),
+        (w!("Example S01E03.2160p.DVHDR10"), Some(true)),
+        (w!("Example S01E04 / SDR / HEVC"), Some(false)),
+    ] {
+        assert_ne!(unsafe { SetWindowTextW(player, label) }, 0);
+        assert!(format_signal(root.0, Player::Nuvio, true).nuvio_video);
+        assert_eq!(evidence(true), expected);
+        assert_eq!(evidence(false), None);
+    }
+    assert_ne!(
+        unsafe { SetWindowTextW(player, w!("Example S01E05 HDR10")) },
+        0
+    );
+    assert_ne!(unsafe { SetPropW(container, SIGNAL, 2usize as HANDLE) }, 0);
+    assert_eq!(evidence(true), Some(false));
+    assert_eq!(evidence(false), Some(false));
+}
+
 // The installed launcher delegates to a second process that owns this test window.
 fn smoke_window() -> HWND {
     unsafe { FindWindowW(null(), w!("Nuvio Player Smoke")) }
@@ -130,7 +202,7 @@ fn installed_nuvio_switches_and_restores_hdr() {
             let mut source = clips.join(format!("{clip}.mkv"));
             if stock {
                 let release = match clip {
-                    "pq" => "Fixture.2160p.DV.mkv",
+                    "pq" => "Fixture.S01E02.2160p.DVHDR10.mkv",
                     "hlg" => "Fixture.HLG.mkv",
                     _ => "Fixture.2160p.HEVC.mkv",
                 };
