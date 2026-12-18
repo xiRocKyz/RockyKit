@@ -76,7 +76,7 @@ pub fn refresh(ui: &Workbench) {
         let agent_status = agent::status();
         ui.set_hdr_watcher_running(agent_status.is_some());
         let status = match agent_status {
-            Some(Status::Watching) => "Watching for selected games and HDR playback",
+            Some(Status::Watching) => "Watching for HDR games and video playback",
             Some(Status::Active) => "HDR requested on an active display",
             Some(Status::Paused) => "Paused",
             Some(Status::Unsupported) => "The active display does not expose HDR",

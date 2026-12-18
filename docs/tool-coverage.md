@@ -18,7 +18,7 @@ The [System workspace](system-hdr.md) contains Windows features alongside the 89
 
 | Huedra feature | RockyKit coverage |
 | --- | --- |
-| Automatic per-display HDR | Selected executables and supported playback follow the app’s display. Windows HDR state is restored when the watch ends or the watcher quits. |
+| Automatic per-display HDR | Installed Steam games listed with HDR support, manual game selections and supported playback follow the app’s display. Windows HDR state is restored when the watch ends or the watcher quits. Automatic matching for other stores is open. |
 | Game-library discovery | On demand for Steam, Epic Games, GOG, Xbox, Ubisoft Connect, EA, Rockstar, Battle.net, Riot, HoYoPlay, Amazon, itch.io, Heroic and Xbox Game Bar. Manually chosen executables cover other libraries. |
 | Always HDR and per-display controls | Automatic, always-on primary and always-on all-display modes. The tray shows and changes System switches and individual display states. It exits after restoring controlled displays when the Workbench and all background switches are off. |
 | Browser and desktop video rules | Automatically stages decoded-playback support for standard mpv, mpv.net and Stremio profiles. Stock Nuvio and other recognized players can request HDR using explicit media labels by default. Nuvio checks the active episode and rereads late labels during eligible playback. An episode without usable evidence reports that its format is unavailable. An executable picker extends label detection to other players. Browser playback uses extension markers. |

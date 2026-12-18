@@ -133,3 +133,7 @@ Added File inspector, CSV and JSON converter, ZIP creator and ZIP inspector for 
 The watcher keeps the visible Nuvio playback window when the same process shows an auxiliary window. It checks late or silent label changes every 1.5 seconds during eligible label-based playback. The label reader handles slash-separated release data, combined Dolby Vision and HDR tags, and explicit SDR or negated HDR tags. Tests cover changes on the same embedded player window, ignored hidden signals and decoded SDR taking precedence over a label. Stock Nuvio exposes no automatic transfer signal for an episode with no explicit label.
 
 The Windows release built and the suite reported 63 passes with installed components. After restarting only RockyKit, the reported episode was still fullscreen. The rebuilt watcher reported unavailable HDR evidence. The cached and direct player labels agreed and lacked explicit HDR markers, and the accessibility check found no HDR badge.
+
+## Automatic Steam game HDR
+
+The Automatic HDR switch now discovers Steam installations with HDR advertised in a bundled public catalog. Steam app ID and install directory matching run locally. Unknown games continue to require manual selection. The fixture checks that a listed installed game matches while unlisted IDs, mismatched manifests and incomplete installs are excluded.

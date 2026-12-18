@@ -1,6 +1,7 @@
 // The foreground hook and CCD workflow are based on Huedra. See THIRD-PARTY-NOTICES.md.
 use super::{
-    Action, Mode, Ownership, Player, Preferences, StreamingSite, display, signal::Listener, startup,
+    Action, InstalledGame, Mode, Ownership, Player, Preferences, StreamingSite, display, library,
+    signal::Listener, startup,
 };
 use hdr_core::shortcut::{Modifiers, Shortcut};
 use std::{
@@ -13,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     ptr::{null, null_mut},
+    sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
 };
 use windows_sys::{
@@ -64,6 +66,7 @@ const SHORTCUT_STATUS: u32 = WM_APP + 9;
 const VISIBLE_WINDOW: u32 = WM_APP + 10;
 const TRAY_OPEN: u32 = WM_APP + 11;
 const TRAY_COMMAND: u32 = WM_APP + 12;
+const GAME_LIBRARY_READY: u32 = WM_APP + 13;
 const TRAY_ICON: u32 = 1;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1; // shellapi.h combines NIN_SELECT with NINF_KEY.
 const DEBOUNCE: usize = 1;
@@ -550,6 +553,9 @@ struct Agent {
     show_hook: Option<Hook>,
     video_listener: Option<Listener>,
     watches: Vec<ProcessWatch>,
+    automatic_games: Vec<InstalledGame>,
+    game_library_scan: Option<Receiver<Vec<InstalledGame>>>,
+    game_library_checked: Option<Instant>,
     ownership: Ownership,
     foreground: HWND,
     demand: BTreeSet<String>,
@@ -570,14 +576,57 @@ struct Agent {
 
 impl Agent {
     fn tracking(&self) -> bool {
-        self.prefs.enabled
-            && !self.paused
-            && !self.stopping
-            && self.prefs.mode == Mode::Automatic
-            && (!self.prefs.video_disabled || self.prefs.game_count() != 0)
+        self.prefs.enabled && !self.paused && !self.stopping && self.prefs.mode == Mode::Automatic
+    }
+
+    fn configure_game_library(&mut self) {
+        if !self.prefs.enabled || self.stopping {
+            self.automatic_games.clear();
+            self.game_library_scan = None;
+            self.game_library_checked = None;
+        } else if self.prefs.mode == Mode::Automatic
+            && self
+                .game_library_checked
+                .is_none_or(|last| last.elapsed() >= Duration::from_secs(30))
+            && self.game_library_scan.is_none()
+        {
+            let (send, receive) = mpsc::channel();
+            let hwnd = self.hwnd as usize;
+            if std::thread::Builder::new()
+                .name("hdr-steam-library".into())
+                .spawn(move || {
+                    if send.send(library::automatic_hdr_games()).is_ok() {
+                        unsafe { PostMessageW(hwnd as HWND, GAME_LIBRARY_READY, 0, 0) };
+                    }
+                })
+                .is_ok()
+            {
+                self.game_library_scan = Some(receive);
+                self.game_library_checked = Some(Instant::now());
+            }
+        }
+    }
+
+    fn game_library_ready(&mut self) {
+        let Some(games) = self
+            .game_library_scan
+            .as_ref()
+            .and_then(|scan| scan.try_recv().ok())
+        else {
+            return;
+        };
+        self.game_library_scan = None;
+        self.automatic_games = games;
+        if self.tracking() {
+            self.foreground = null_mut();
+            self.remember_foreground();
+            self.remember_visible_windows();
+            self.refresh(false);
+        }
     }
 
     fn configure(&mut self) {
+        self.configure_game_library();
         let desired = if self.prefs.shortcuts && !self.stopping {
             self.prefs.shortcut_keys.resolved()
         } else {
@@ -642,7 +691,10 @@ impl Agent {
                 return true;
             }
             let player = active_player(&watch.path, &self.prefs);
-            if player.is_none() && !self.prefs.watches_game(&watch.path) {
+            if player.is_none()
+                && !self.prefs.watches_game(&watch.path)
+                && !matches_automatic_game(&self.automatic_games, &watch.path)
+            {
                 return false;
             }
             if player != watch.player {
@@ -745,9 +797,18 @@ impl Agent {
                 .and_then(|exe| exe.into_os_string().into_string().ok())
                 .is_some_and(|exe| super::same_path(&exe, &path))
         } else {
-            player.is_some() || self.prefs.watches_game(&path)
+            player.is_some()
+                || self.prefs.watches_game(&path)
+                || matches_automatic_game(&self.automatic_games, &path)
         };
         if !valid {
+            if !prelaunch
+                && path
+                    .split(['\\', '/'])
+                    .any(|part| part.eq_ignore_ascii_case("steamapps"))
+            {
+                self.configure_game_library();
+            }
             return;
         }
         let mut wait = null_mut();
@@ -831,6 +892,8 @@ impl Agent {
                 continue;
             }
             let game_id = self.prefs.game_id(&watch.path);
+            let automatic_game =
+                game_id.is_none() && matches_automatic_game(&self.automatic_games, &watch.path);
             let game = game_id.is_some_and(|id| {
                 let delay = self.prefs.game_timing.get(id).copied().unwrap_or_default();
                 let start = watch.first_seen + Duration::from_secs(delay.start_seconds.into());
@@ -839,7 +902,7 @@ impl Agent {
                 }
                 next = Some(next.map_or(start, |other| other.min(start)));
                 false
-            });
+            }) || automatic_game;
             let visible = visible_window(watch.window, watch.pid);
             // Prefer authoritative metadata and skip title reads until an opted-in application is relevant.
             let mut monitor = None;
@@ -887,7 +950,7 @@ impl Agent {
                             && player != Player::Nuvio
                             && hdr_win::audio::playing(|pid| pid == watch.pid)
                 });
-            if (game_id.is_some() || hdr_video) && visible {
+            if (game_id.is_some() || automatic_game || hdr_video) && visible {
                 watch.monitor = monitor
                     .or_else(|| display::for_window(watch.window))
                     .map(|display| display.name());
@@ -1251,6 +1314,12 @@ impl Agent {
             self.schedule(false);
         }
     }
+}
+
+fn matches_automatic_game(games: &[InstalledGame], executable: &str) -> bool {
+    games
+        .iter()
+        .any(|game| game.contains_executable(executable))
 }
 
 fn active_player(path: &str, prefs: &Preferences) -> Option<Player> {
@@ -1650,6 +1719,9 @@ pub fn run(path: &Path) -> io::Result<()> {
         show_hook: None,
         video_listener: None,
         watches: Vec::new(),
+        automatic_games: Vec::new(),
+        game_library_scan: None,
+        game_library_checked: None,
         ownership: Ownership::default(),
         foreground: null_mut(),
         demand: BTreeSet::new(),
@@ -1726,6 +1798,7 @@ pub fn run(path: &Path) -> io::Result<()> {
                 }
             }
             RELOAD => agent.reload_settings(),
+            GAME_LIBRARY_READY => agent.game_library_ready(),
             TRAY_COMMAND => agent.command(message.wParam as u32),
             STOP => agent.command(QUIT),
             PLAYBACK_SIGNAL if matches!(message.lParam, 1 | 2) => {

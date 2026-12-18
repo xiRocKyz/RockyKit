@@ -219,7 +219,7 @@ export component Workbench inherits Window {
                             KeyButton {text:root.hdr-scanning ? "Finding games…" : "Find installed games";enabled:root.hdr-available && !root.hdr-scanning;activated=>{root.action("hdr-discover","");}}
                             KeyButton {text:"Add game…";enabled:root.hdr-available;activated=>{root.action("hdr-add-game","");}}
                         }
-                        if root.hdr-games.length==0: Label {text:"Choose a game’s executable to switch HDR while it runs.";wrap:word-wrap;color:Paint.muted;}
+                        Label {text:"Steam games listed with HDR support switch automatically. Add other games here.";wrap:word-wrap;color:Paint.muted;}
                         for game in root.hdr-games: HorizontalLayout {spacing:8px;
                             Label {text:game.name;overflow:elide;horizontal-stretch:1;}
                             KeyButton {text:"Manage";selected:root.hdr-game-id==game.id;help:"Manage "+game.name;activated=>{root.action("hdr-manage",game.id);}}

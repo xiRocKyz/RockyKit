@@ -29,3 +29,5 @@ Tray activation uses the Windows notification callback and accepts both legacy c
 A fullscreen movie in stock Nuvio exposed neither a decoded transfer nor an HDR media label. The watcher now reports missing HDR evidence for visible Nuvio playback and recognizes additional explicit Dolby Vision labels. The stock player still needs an HDR signal for unlabelled streams.
 
 Stock Nuvio checks now follow the visible playback root across episode changes. The watcher rereads eligible label-based playback every 1.5 seconds and distinguishes explicit SDR labels from missing evidence. Hidden player windows do not supply a decoded signal. The timer stays off outside eligible label-based playback, and HDR evidence is evaluated per episode.
+
+Automatic game HDR matches installed Steam app IDs against a bundled Windows HDR catalog. The watcher discovers matching installs in the background and uses its existing process and display tracking. Manual entries remain available for other titles and for game-specific timing.
