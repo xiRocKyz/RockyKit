@@ -1,58 +1,156 @@
+export struct Item { id: string, name: string, detail: string, pinned: bool }
+
+export global Symbols {
+    pure callback icon(string) -> image;
+}
+
 export global Paint {
     in-out property <bool> dark;
+    in-out property <bool> compact;
+    in-out property <string> accent-name: "Lime";
     in-out property <int> motion: 0;
-    out property <duration> transition: motion == 0 ? 220ms : motion == 1 ? 65ms : 0ms;
-    out property <color> paper: dark ? #252923 : #f6f5ef;
-    out property <color> panel: dark ? #2d332c : #fdfcf6;
-    out property <color> rail: dark ? #20241f : #eaeae0;
-    out property <color> ink: dark ? #eaece0 : #2a3029;
-    out property <color> muted: dark ? #b8beaf : #606659;
-    out property <color> rule: dark ? #485144 : #c8cdbe;
-    out property <color> selected: dark ? #424c3c : #d9dfcc;
-    out property <color> accent: dark ? #f09b79 : #a74229;
-    out property <color> on-accent: dark ? #252923 : #fffaf2;
-
+    out property <duration> transition: motion == 0 ? 120ms : motion == 1 ? 45ms : 0ms;
+    out property <length> gap: compact ? 8px : 14px;
+    out property <length> inset: compact ? 14px : 26px;
+    out property <color> paper: dark ? #171a1d : #f5f7f9;
+    out property <color> panel: dark ? #22272b : #ffffff;
+    out property <color> rail: dark ? #101315 : #e9eef2;
+    out property <color> ink: dark ? #f1f4f5 : #121c25;
+    out property <color> muted: dark ? #a6b1b7 : #51606e;
+    out property <color> rule: dark ? #343a40 : #d4dce3;
+    out property <color> selected: dark ? #2c343b : #dae3eb;
+    out property <color> error: dark ? #ff9687 : #b22e22;
+    public pure function swatch(name:string) -> color {
+        return name == "Ice" ? (dark ? #69d8ff : #00698e)
+            : name == "Ember" ? (dark ? #ff9067 : #b14010)
+            : name == "Iris" ? (dark ? #c1a6ff : #6c40c2)
+            : dark ? #c3fa5c : #416d04;
+    }
+    out property <color> accent: swatch(accent-name);
+    out property <color> on-accent: dark ? #101315 : #fff;
 }
+
 export component Label inherits Text {
     color: Paint.ink; font-size: 14px; vertical-alignment: center;
     overflow: elide;
 }
-export component Technical inherits Label { font-family: "Consolas"; font-size: 12px; color: Paint.muted; }
-export component Heading inherits Label { font-family: "Georgia"; font-size: 42px; }
-export component KeyButton inherits Rectangle {
+export component Technical inherits Label { font-family:"Consolas"; font-size:13px; color:Paint.muted; }
+export component Heading inherits Label { font-size:Paint.compact ? 24px : 30px; font-weight:700; }
+export component Rule inherits Rectangle { height:1px; background:Paint.rule; }
+
+export component Glyph inherits Image {
+    in property <string> symbol;
+    in property <length> size: 18px;
+    width:size; height:size; source:Symbols.icon(symbol);
+    colorize:Paint.muted; image-fit:contain; accessible-role:none;
+}
+
+export component Pressable inherits Rectangle {
+    in property <bool> enabled:true;
+    in property <string> help;
+    out property <bool> hovered:hit.has-hover && root.enabled;
+    out property <bool> focused:keys.has-focus;
+    callback activated();
+    accessible-role:button; accessible-label:help; accessible-enabled:enabled;
+    accessible-action-default => { if(root.enabled){ root.activated(); } }
+    forward-focus:keys;
+    opacity:enabled ? 1 : 0.45;
+    border-radius:5px;
+    border-width:1px; border-color:self.focused ? Paint.accent : transparent;
+    keys := FocusScope {
+        enabled:root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.activated();return accept; }
+            return reject;
+        }
+    }
+    @children
+    hit := TouchArea {
+        enabled:root.enabled; mouse-cursor:pointer;
+        clicked => { keys.focus(); root.activated(); }
+    }
+}
+
+export component KeyButton inherits Pressable {
     in property <string> text;
-    in property <string> help: text;
+    in property <string> symbol;
     in property <bool> primary;
     in property <bool> selected;
-    in property <bool> enabled: true;
-    callback activated();
-    accessible-role: button; accessible-label: help; accessible-enabled: enabled;
-    accessible-action-default => {if(root.enabled){root.activated();}}
-    forward-focus: keys;
-    height: 32px; border-radius: 4px;
-    opacity: enabled ? 1 : 0.45;
-    background: primary ? Paint.accent : hit.pressed || selected ? Paint.selected : hit.has-hover ? Paint.rail : transparent;
-    border-color: keys.has-focus ? Paint.accent : transparent; border-width: 1px;
-    animate background { duration: Paint.motion == 0 ? 110ms : 0ms; }
-    HorizontalLayout { padding-left: 10px; padding-right: 10px;
-        Label { text: root.text; color:root.primary ? Paint.on-accent : Paint.ink; font-size:13px; }
+    in property <bool> quiet;
+    in property <bool> nav;
+    in property <bool> marked;
+    in property <color> tint: Paint.accent;
+    help:text;
+    height: Paint.compact ? 30px : 34px;
+    background: primary ? tint : self.hovered || (selected && !nav) ? Paint.selected : quiet || nav ? transparent : Paint.panel;
+    border-color: self.focused ? Paint.accent : primary || quiet || nav || selected ? transparent : Paint.rule;
+    animate background {duration: Paint.transition;}
+    private property <color> tone: primary ? Paint.on-accent : marked || selected || root.hovered ? tint : nav || quiet ? Paint.muted : Paint.ink;
+    HorizontalLayout {
+        padding-left:9px; padding-right:9px; spacing:7px;
+        if root.symbol!="": Rectangle { width:17px; Glyph {symbol:root.symbol; size:17px; colorize:root.tone;} }
+        if root.text!="": Label {
+            text:root.text; color:root.tone; horizontal-alignment:center;
+            font-weight:root.nav || root.primary || root.selected ? 600 : 400;
+            font-size:root.nav ? 14px : 13px;
+        }
     }
-    keys := FocusScope { enabled: root.enabled;
-        key-pressed(e) => { if (e.text == Key.Return || e.text == " ") { root.activated();return accept; } return reject; }
-    }
-    hit := TouchArea {enabled: root.enabled; clicked => { keys.focus();root.activated(); } }
+    if nav && selected: Rectangle {y:parent.height - 2px;height:2px;background:Paint.accent;}
 }
+
+export component Toggle inherits Pressable {
+    in property <string> text;
+    in property <bool> checked;
+    in property <bool> major;
+    help:text; accessible-role:switch; accessible-checkable:true; accessible-checked:checked;
+    height:major ? 54px : Paint.compact ? 36px : 44px;
+    background:self.hovered ? Paint.selected : transparent;
+    HorizontalLayout {
+        padding-left:8px; padding-right:8px; spacing:12px;
+        Label {text:root.text; horizontal-stretch:1; font-size:root.major ? 20px : 15px; font-weight:root.major ? 650 : 400;}
+        Technical {text:root.checked ? "On" : "Off"; color:root.checked ? Paint.accent : Paint.muted;}
+        Rectangle {
+            width:38px;
+            Rectangle {
+                height:21px; border-radius:11px; background:root.checked ? Paint.accent : Paint.muted;
+                Rectangle {
+                    width:15px;height:15px;border-radius:8px;
+                    x:root.checked ? 20px : 3px; background:Paint.on-accent;
+                    animate x {duration:Paint.transition;easing:ease-out;}
+                }
+            }
+        }
+    }
+}
+
 export component InputField inherits Rectangle {
     in-out property <string> value;
     in property <string> hint;
+    in property <bool> search;
+    in property <bool> clearable;
+    out property <bool> active: input.has-focus;
     callback edited(string); callback accepted();
-    forward-focus: input;
+    forward-focus:input;
     public function take-focus(){input.focus();}
-    background:Paint.panel; border-radius:3px; border-width:1px;
-    border-color:input.has-focus ? Paint.accent : Paint.rule; height:35px;
-    if root.value == "": Label { x:9px; width:parent.width - 18px; color:Paint.muted; text:root.hint; }
-    input := TextInput { x:9px; width:parent.width - 18px; color:Paint.ink; single-line:true;
-        text <=> root.value; accepted => {root.accepted();} edited => {root.edited(self.text);}
-        font-size:14px; vertical-alignment:center; accessible-label:root.hint;
+    background:Paint.panel; border-radius:6px; border-width:1px;
+    border-color:input.has-focus ? Paint.accent : Paint.rule;
+    height:search ? (Paint.compact ? 39px : 50px) : 36px;
+    if search: Glyph {x:14px;symbol:"search";size:20px;colorize:input.has-focus ? Paint.accent : Paint.muted;}
+    if clearable && value=="" && !input.has-focus: Technical {
+        x:parent.width - 65px;width:55px;text:"Ctrl F";
+    }
+    if value=="": Label {
+        x:input.x; width:input.width; text:root.hint; font-size:input.font-size; color:Paint.muted;
+    }
+    input := TextInput {
+        x:root.search ? 46px : 10px; width:parent.width - self.x - (root.clearable ? 44px : 10px);
+        color:Paint.ink; single-line:true; text <=> root.value;
+        selection-background-color:Paint.accent; selection-foreground-color:Paint.on-accent;
+        edited => {root.edited(self.text);} accepted => {root.accepted();}
+        font-size:root.search ? 17px : 14px; vertical-alignment:center; accessible-label:root.hint;
+    }
+    if clearable && value!="": KeyButton {
+        x:parent.width - 40px;symbol:"close";help:"Clear search"; quiet:true;
+        activated=>{root.value="";root.edited("");input.focus();}
     }
 }

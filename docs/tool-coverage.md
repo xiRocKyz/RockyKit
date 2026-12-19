@@ -14,6 +14,14 @@ RockyKit also includes PDF text extraction for up to 64 selected pages in readin
 
 ## System HDR coverage
 
+| Desktop feature | Coverage in 0.3.0 |
+| --- | --- |
+| Tool navigation | 89 distinct tool icons, virtual lists, quick access, narrow and compact views, Ctrl+F filtering and Ctrl+K commands |
+| Settings | Light, dark and system appearance, four accents, density and motion controls, manual Windows update check |
+| Steam selection | Default-on category switch in System and tray, plus installed-title exclusions by app ID |
+| Video evidence | Decoded signals, explicit labels and local track metadata when the player exposes a supported absolute path. Opaque streams remain unknown. |
+| Windows distribution | Portable and full x64 ZIPs with SHA-256 checksums. Both include Auto HDR. The full ZIP includes the PDF and media executables. |
+
 The [System workspace](system-hdr.md) contains Windows features alongside the 89 Workbench tools.
 
 | Huedra feature | RockyKit coverage |

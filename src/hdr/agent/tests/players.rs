@@ -115,7 +115,18 @@ fn normally_started_stremio_reads_the_managed_profile() {
     let dirs = directories::BaseDirs::new().unwrap();
     let roaming = dirs.config_dir();
     let pointer = roaming.join("Stremio/mpv-config.txt");
-    assert!(!pointer.exists(), "Stremio already has a custom profile");
+    // A normal Auto HDR installation already has a profile. Use its signal
+    // endpoint without changing the live settings or replacing any files.
+    let existing = pointer.try_exists().unwrap().then(|| {
+        let live = Preferences::path().unwrap();
+        let config = live.with_file_name("hdr-playback-v1").join("stremio.conf");
+        let path = std::fs::read_to_string(&pointer).unwrap();
+        assert!(
+            Path::new(&path) == config,
+            "Stremio has a custom profile. Leave it in place."
+        );
+        (live, path)
+    });
     with_watcher(|prefs, root| {
         struct Profile<'a>(&'a Path, &'a Path);
         impl Drop for Profile<'_> {
@@ -123,16 +134,22 @@ fn normally_started_stremio_reads_the_managed_profile() {
                 super::super::super::player_setup::stremio_profile(self.0, self.1, false);
             }
         }
-        super::super::super::player_setup::stremio_profile(prefs, roaming, true);
-        let _profile = Profile(prefs, roaming);
-        assert_eq!(
-            std::fs::read_to_string(&pointer).unwrap(),
-            prefs
-                .with_file_name("hdr-playback-v1")
-                .join("stremio.conf")
-                .to_str()
-                .unwrap()
-        );
+        let (_profile, _listener) = if let Some((live, _)) = &existing {
+            let listener = Listener::start(live, window(), PLAYBACK_SIGNAL).unwrap();
+            (None, Some(listener))
+        } else {
+            super::super::super::player_setup::stremio_profile(prefs, roaming, true);
+            let profile = Profile(prefs, roaming);
+            assert_eq!(
+                std::fs::read_to_string(&pointer).unwrap(),
+                prefs
+                    .with_file_name("hdr-playback-v1")
+                    .join("stremio.conf")
+                    .to_str()
+                    .unwrap()
+            );
+            (Some(profile), None)
+        };
         let _server = Fixture::start(Command::new(node).arg(server));
         thread::sleep(Duration::from_millis(400));
         let _shell = Fixture::start(
@@ -156,5 +173,9 @@ fn normally_started_stremio_reads_the_managed_profile() {
             "Stremio did not release HDR after playback"
         );
     });
-    assert!(!pointer.exists(), "Stremio fixture pointer was left behind");
+    if let Some((_, original)) = existing {
+        assert!(std::fs::read_to_string(&pointer).unwrap() == original);
+    } else {
+        assert!(!pointer.exists(), "Stremio fixture pointer was left behind");
+    }
 }

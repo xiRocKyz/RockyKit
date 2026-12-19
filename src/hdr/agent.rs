@@ -1,6 +1,6 @@
 // The foreground hook and CCD workflow are based on Huedra. See THIRD-PARTY-NOTICES.md.
 use super::{
-    Action, InstalledGame, Mode, Ownership, Player, Preferences, StreamingSite, display, library,
+    Action, Mode, Ownership, Player, Preferences, StreamingSite, display, library,
     signal::Listener, startup,
 };
 use hdr_core::shortcut::{Modifiers, Shortcut};
@@ -89,6 +89,7 @@ const SWITCH_VIDEO: u32 = 19;
 const SWITCH_LABELS: u32 = 20;
 const SWITCH_FULLSCREEN: u32 = 21;
 const SWITCH_RTX_VIDEO: u32 = 22;
+const SWITCH_STEAM: u32 = 23;
 const FIRST_SITE: u32 = 32;
 const FIRST_MODE: u32 = 48;
 const FIRST_PAUSE: u32 = 56;
@@ -408,6 +409,7 @@ struct Playback {
     transfer: Option<bool>,
     label: Option<bool>,
     nuvio_video: bool,
+    source: Option<PathBuf>,
 }
 
 impl Playback {
@@ -428,12 +430,18 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
     if playback.transfer.is_none() && matches!(player, Player::Mpv | Player::Stremio) {
         let title = title(hwnd);
         playback.transfer = super::mpv_marker(&title);
-        if playback.transfer.is_none() && labels && super::media_label_hdr(&title) {
-            playback.label = Some(true);
+        if playback.transfer.is_none() && labels {
+            playback.label = super::media_label_range(&title);
+            playback.source = super::media::source(&title);
         }
     }
     let direct = playback.transfer;
-    if direct.is_some() || !matches!(player, Player::Mpv | Player::Nuvio | Player::Stremio) {
+    if direct.is_some()
+        || !matches!(
+            player,
+            Player::Mpv | Player::Nuvio | Player::Stremio | Player::Embedded
+        )
+    {
         return playback;
     }
     struct Children {
@@ -444,6 +452,8 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
         player: Player,
         labels: bool,
         nuvio_video: bool,
+        source: Option<PathBuf>,
+        visible_players: usize,
     }
     unsafe extern "system" fn child(hwnd: HWND, param: LPARAM) -> i32 {
         let state = unsafe { &mut *(param as *mut Children) };
@@ -457,15 +467,16 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
             } else if visible && class_is(hwnd, b"mpv") {
                 let nuvio_video = state.player == Player::Nuvio && nuvio_mpv(hwnd);
                 state.nuvio_video |= nuvio_video;
+                if state.player == Player::Nuvio && !nuvio_video {
+                    return i32::from(state.remaining != 0);
+                }
                 let label = title(hwnd);
                 if let Some(signal) = super::mpv_marker(&label) {
                     state.signal = Some(signal || state.signal == Some(true));
-                } else if state.labels && (state.player != Player::Nuvio || nuvio_video) {
-                    let range = if state.player == Player::Nuvio {
-                        super::media_label_range(&label)
-                    } else {
-                        super::media_label_hdr(&label).then_some(true)
-                    };
+                } else if state.labels {
+                    state.visible_players += 1;
+                    state.source = super::media::source(&label);
+                    let range = super::media_label_range(&label);
                     if state.label != Some(false) {
                         state.label = range.or(state.label);
                     }
@@ -482,12 +493,81 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
         player,
         labels,
         nuvio_video: false,
+        visible_players: 0,
+        source: None,
     };
     unsafe { EnumChildWindows(hwnd, Some(child), (&raw mut state) as LPARAM) };
     Playback {
         transfer: state.signal,
-        label: state.label.or(playback.label),
+        label: if state.visible_players > 1 {
+            None
+        } else {
+            state.label.or(playback.label)
+        },
+        source: match state.visible_players {
+            0 => playback.source,
+            1 => state.source,
+            _ => None,
+        },
         nuvio_video: state.nuvio_video,
+    }
+}
+
+// One short-lived file reader per player at most. A completed result only
+// belongs to the same source and cannot leak into the next episode.
+#[derive(Default)]
+struct LocalProbe {
+    pending: Option<Receiver<(u64, Option<bool>)>>,
+    cached: Option<(u64, Option<bool>)>,
+}
+
+impl LocalProbe {
+    fn resolve(
+        &mut self,
+        source: Option<PathBuf>,
+        fallback: Option<bool>,
+        hwnd: HWND,
+    ) -> Option<bool> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        if let Some(rx) = &self.pending {
+            match rx.try_recv() {
+                Ok(answer) => self.cached = Some(answer),
+                Err(mpsc::TryRecvError::Empty) => {
+                    return if source.is_none() { fallback } else { None };
+                }
+                Err(mpsc::TryRecvError::Disconnected) => self.cached = None,
+            }
+            self.pending = None;
+        }
+        let Some(path) = source else {
+            self.cached = None;
+            return fallback;
+        };
+        let mut hash = DefaultHasher::new();
+        path.hash(&mut hash);
+        let key = hash.finish();
+        if let Some((old, value)) = self.cached
+            && old == key
+        {
+            return value.or(fallback);
+        }
+        self.cached = None;
+        let (send, recv) = mpsc::channel();
+        let hwnd = hwnd as usize;
+        if std::thread::Builder::new()
+            .name("hdr-file".into())
+            .spawn(move || {
+                let value = super::media::inspect(&path);
+                if send.send((key, value)).is_ok() {
+                    unsafe { PostMessageW(hwnd as HWND, REFRESH, 0, 0) };
+                }
+            })
+            .is_err()
+        {
+            return fallback;
+        }
+        self.pending = Some(recv);
+        None
     }
 }
 
@@ -499,6 +579,7 @@ struct ProcessWatch {
     path: String,
     player: Option<Player>,
     playback_signal: Option<bool>,
+    local_probe: LocalProbe,
     window: HWND,
     monitor: Option<String>,
     first_seen: Instant,
@@ -553,8 +634,8 @@ struct Agent {
     show_hook: Option<Hook>,
     video_listener: Option<Listener>,
     watches: Vec<ProcessWatch>,
-    automatic_games: Vec<InstalledGame>,
-    game_library_scan: Option<Receiver<Vec<InstalledGame>>>,
+    automatic_games: Vec<library::SteamGame>,
+    game_library_scan: Option<Receiver<Vec<library::SteamGame>>>,
     game_library_checked: Option<Instant>,
     ownership: Ownership,
     foreground: HWND,
@@ -580,11 +661,15 @@ impl Agent {
     }
 
     fn configure_game_library(&mut self) {
-        if !self.prefs.enabled || self.stopping {
+        if !self.prefs.enabled
+            || self.stopping
+            || self.prefs.steam_hdr_disabled
+            || self.prefs.mode != Mode::Automatic
+        {
             self.automatic_games.clear();
             self.game_library_scan = None;
             self.game_library_checked = None;
-        } else if self.prefs.mode == Mode::Automatic
+        } else if !self.paused
             && self
                 .game_library_checked
                 .is_none_or(|last| last.elapsed() >= Duration::from_secs(30))
@@ -690,10 +775,13 @@ impl Agent {
             if watch.prelaunch {
                 return true;
             }
-            let player = active_player(&watch.path, &self.prefs);
+            let player = active_player(&watch.path, &self.prefs).or_else(|| {
+                (watch.player == Some(Player::Embedded) && !self.prefs.video_disabled)
+                    .then_some(Player::Embedded)
+            });
             if player.is_none()
                 && !self.prefs.watches_game(&watch.path)
-                && !matches_automatic_game(&self.automatic_games, &watch.path)
+                && !matches_automatic_game(&self.automatic_games, &self.prefs, &watch.path)
             {
                 return false;
             }
@@ -789,7 +877,16 @@ impl Agent {
         let player = if prelaunch {
             None
         } else {
-            active_player(&path, &self.prefs)
+            active_player(&path, &self.prefs).or_else(|| {
+                if self.prefs.video_disabled {
+                    return None;
+                }
+                if class_is(hwnd, b"mpv") {
+                    return Some(Player::Mpv);
+                }
+                let child = unsafe { FindWindowExW(hwnd, null_mut(), w!("mpv"), null()) };
+                (!child.is_null() && visible_window(child, pid)).then_some(Player::Embedded)
+            })
         };
         let valid = if prelaunch {
             std::env::current_exe()
@@ -799,7 +896,7 @@ impl Agent {
         } else {
             player.is_some()
                 || self.prefs.watches_game(&path)
-                || matches_automatic_game(&self.automatic_games, &path)
+                || matches_automatic_game(&self.automatic_games, &self.prefs, &path)
         };
         if !valid {
             if !prelaunch
@@ -833,6 +930,7 @@ impl Agent {
             path,
             player,
             playback_signal: None,
+            local_probe: LocalProbe::default(),
             window: hwnd,
             monitor: None,
             first_seen: Instant::now(),
@@ -892,8 +990,8 @@ impl Agent {
                 continue;
             }
             let game_id = self.prefs.game_id(&watch.path);
-            let automatic_game =
-                game_id.is_none() && matches_automatic_game(&self.automatic_games, &watch.path);
+            let automatic_game = game_id.is_none()
+                && matches_automatic_game(&self.automatic_games, &self.prefs, &watch.path);
             let game = game_id.is_some_and(|id| {
                 let delay = self.prefs.game_timing.get(id).copied().unwrap_or_default();
                 let start = watch.first_seen + Duration::from_secs(delay.start_seconds.into());
@@ -908,19 +1006,24 @@ impl Agent {
             let mut monitor = None;
             let hdr_video = visible
                 && watch.player.is_some_and(|player| {
-                    let playback =
+                    let mut playback =
                         format_signal(watch.window, player, !self.prefs.video_labels_disabled);
                     let observed_nuvio = playback.nuvio_video;
                     let pipe = watch
                         .playback_signal
                         .filter(|_| player != Player::Nuvio || observed_nuvio);
                     let uses_nuvio_label = observed_nuvio && playback.transfer.or(pipe).is_none();
-                    let signal = playback.evidence(pipe);
-                    let title = if signal.is_none()
+                    let decoded = playback.transfer.or(pipe);
+                    let title = if decoded.is_none()
                         && matches!(player, Player::Browser | Player::Legacy | Player::Custom)
                         && (!self.prefs.video_labels_disabled || player == Player::Browser)
                     {
-                        title(watch.window)
+                        let title = title(watch.window);
+                        if player != Player::Browser {
+                            playback.source = super::media::source(&title);
+                            playback.label = super::media_label_range(&title);
+                        }
+                        title
                     } else {
                         String::new()
                     };
@@ -939,16 +1042,28 @@ impl Agent {
                         let check = now + Duration::from_secs(2);
                         next = Some(next.map_or(check, |other| other.min(check)));
                     }
+                    let source = playback.source.take().filter(|_| {
+                        decoded.is_none() && (!self.prefs.fullscreen_video || fullscreen)
+                    });
+                    let local = source.is_some();
+                    let signal =
+                        watch
+                            .local_probe
+                            .resolve(source, playback.evidence(pipe), self.hwnd);
                     let check_nuvio_label = uses_nuvio_label
                         && !self.prefs.video_labels_disabled
                         && (!self.prefs.fullscreen_video || fullscreen);
                     watch_nuvio_labels |= check_nuvio_label;
                     nuvio_format_unavailable |= check_nuvio_label && signal.is_none();
-                    player.video_wants_hdr(signal, &title, fullscreen, &self.prefs)
-                        || self.rtx_video
-                            && fullscreen
-                            && player != Player::Nuvio
-                            && hdr_win::audio::playing(|pid| pid == watch.pid)
+                    player.video_wants_hdr(
+                        signal,
+                        if local { "" } else { &title },
+                        fullscreen,
+                        &self.prefs,
+                    ) || self.rtx_video
+                        && fullscreen
+                        && player != Player::Nuvio
+                        && hdr_win::audio::playing(|pid| pid == watch.pid)
                 });
             if (game_id.is_some() || automatic_game || hdr_video) && visible {
                 watch.monitor = monitor
@@ -1215,6 +1330,9 @@ impl Agent {
                     prefs.game_timing.remove(&id);
                 });
             }
+            SWITCH_STEAM => {
+                self.change_settings(|prefs| prefs.steam_hdr_disabled = !prefs.steam_hdr_disabled)
+            }
             SWITCH_HDR => self.change_settings(|prefs| prefs.enabled = !prefs.enabled),
             SWITCH_STARTUP if Preferences::path().as_deref() == Some(&self.prefs_path) => {
                 match startup::set(!startup::enabled()) {
@@ -1305,7 +1423,7 @@ impl Agent {
             watch.pid == pid
                 && matches!(
                     watch.player,
-                    Some(Player::Mpv | Player::Stremio | Player::Nuvio)
+                    Some(Player::Mpv | Player::Stremio | Player::Nuvio | Player::Embedded)
                 )
                 && !watch.finished()
         }) && watch.playback_signal != Some(hdr)
@@ -1316,10 +1434,12 @@ impl Agent {
     }
 }
 
-fn matches_automatic_game(games: &[InstalledGame], executable: &str) -> bool {
-    games
-        .iter()
-        .any(|game| game.contains_executable(executable))
+fn matches_automatic_game(
+    games: &[library::SteamGame],
+    prefs: &Preferences,
+    executable: &str,
+) -> bool {
+    games.iter().any(|game| game.matches(prefs, executable))
 }
 
 fn active_player(path: &str, prefs: &Preferences) -> Option<Player> {
@@ -1529,6 +1649,13 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
                 );
             }
         });
+        item(
+            menu,
+            SWITCH_STEAM,
+            "HDR-ready Steam games",
+            Some(!prefs.steam_hdr_disabled),
+            true,
+        );
         item(
             menu,
             SWITCH_VIDEO,
@@ -1897,6 +2024,11 @@ mod tests {
         };
         let result = std::panic::catch_unwind(|| {
             assert!(until(&|| status() == Some(Status::Watching)));
+            assert!(!Preferences::load(&path).steam_hdr_disabled);
+            command(SWITCH_STEAM);
+            assert!(until(&|| Preferences::load(&path).steam_hdr_disabled));
+            command(SWITCH_STEAM);
+            assert!(until(&|| !Preferences::load(&path).steam_hdr_disabled));
             command(FIRST_PAUSE);
             assert!(until(&|| status() == Some(Status::Paused)));
             command(PAUSE);

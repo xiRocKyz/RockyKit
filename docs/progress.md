@@ -137,3 +137,13 @@ The Windows release built and the suite reported 63 passes with installed compon
 ## Automatic Steam game HDR
 
 The Automatic HDR switch now discovers Steam installations with HDR advertised in a bundled public catalog. Steam app ID and install directory matching run locally. Unknown games continue to require manual selection. The fixture checks that a listed installed game matches while unlisted IDs, mismatched manifests and incomplete installs are excluded.
+
+## Ridgeline and Signal
+
+The native shell uses a search-first library, virtual rows, lazy vector icons, paged tabs, compact mode, four accent options, contextual editor and export layouts, and collapsible System panels. Slint software-renderer tests exercise full-size and compact windows, Ctrl+F, Ctrl+K, keyboard scrolling, tool launches, switch input and file staging with synthetic content. The Settings update check uses the stable public GitHub release and runs only on demand.
+
+The Steam switch and per-title overrides preserve manual entries and timings. Local video fallback checks bounded track headers on a worker. Real SDR, PQ and HLG fixture headers were checked in MKV and MP4. No network stream is fetched by this fallback.
+
+The Windows 0.3.0 release passed 58 default tests and a 72-test run with optional components. Hardware checks ran in separate passes for game timing with a test executable, mpv, Stremio 5.0.28 and the installed stock Nuvio launcher version 1.1.44. Nuvio switched for labelled PQ and HLG clips, left an SDR fixture alone and restored the original display modes. The [Windows player source](https://github.com/NuvioMedia/NuvioDesktop/blob/e0625970a7e5770780c90afb5daf435492607394/composeApp/src/desktopMain/native/windows/player_bridge.cpp) still reads the decoded transfer internally. These checks do not establish detection of unlabelled remote streams.
+
+Both ZIPs were extracted and compared with their source files. The full package passed PDF page selection, rendering, text extraction, font and image queries, video transcoding and stream inspection.

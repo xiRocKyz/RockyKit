@@ -31,3 +31,11 @@ A fullscreen movie in stock Nuvio exposed neither a decoded transfer nor an HDR 
 Stock Nuvio checks now follow the visible playback root across episode changes. The watcher rereads eligible label-based playback every 1.5 seconds and distinguishes explicit SDR labels from missing evidence. Hidden player windows do not supply a decoded signal. The timer stays off outside eligible label-based playback, and HDR evidence is evaluated per episode.
 
 Automatic game HDR matches installed Steam app IDs against a bundled Windows HDR catalog. The watcher discovers matching installs in the background and uses its existing process and display tracking. Manual entries remain available for other titles and for game-specific timing.
+
+## RockyKit 0.3.0
+
+The native Ridgeline and Signal redesign replaces the featured carousel with quick access, keyboard filtering and virtualized results. Settings retains the v1 schema with optional accent and compact fields. The manual release check shares the existing Windows HTTPS client. See [design](design-system.md) and [performance](performance.md).
+
+Automatic Steam matching has an independent default-on switch and per-app exclusions. The video watcher adds embedded mpv recognition, more transfer labels and a bounded local header reader. Opaque stock Nuvio streams still require player evidence. No player patch or background update process is installed.
+
+For Windows x64 packaging, build and test the locked MSVC release, then run `scripts/package-release.ps1` with PowerShell 7. It stages the small portable ZIP, the full ZIP with checksum-pinned components and SHA256SUMS.txt in a new directory under target. The optional Stremio regression test can reuse an existing RockyKit profile without replacing it.

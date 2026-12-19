@@ -1,7 +1,7 @@
 use crate::{
     Item, Paint, Workbench,
     exports::{ExportTool, FileKind},
-    settings::{Motion, Settings, Theme},
+    settings::{Accent, Motion, Settings, Theme},
     tools::{self, TOOLS, Tool},
 };
 use slint::winit_030::{WinitWindowAccessor, winit::window::Theme as SystemTheme};
@@ -31,7 +31,7 @@ pub struct State {
     tabs: Vec<&'static str>,
     drafts: HashMap<&'static str, Draft>,
     export_inputs: HashMap<&'static str, Vec<PathBuf>>,
-    preview: usize,
+    search_labels: Vec<String>,
     local_file_job: Option<(&'static str, usize)>,
     pub system_dark: bool,
     quit_after_job: bool,
@@ -53,7 +53,10 @@ impl State {
             tabs: Vec::new(),
             drafts: HashMap::new(),
             export_inputs: HashMap::new(),
-            preview: 0,
+            search_labels: TOOLS
+                .iter()
+                .map(|t| format!("{} {} {}", t.name, t.group, t.keywords).to_lowercase())
+                .collect(),
             local_file_job: None,
             system_dark: false,
             quit_after_job: false,
@@ -93,40 +96,79 @@ impl State {
         };
         ui.global::<Paint>().set_motion(motion);
         ui.set_collapsed(self.prefs.collapsed);
+        ui.global::<Paint>().set_compact(self.prefs.compact);
+        ui.global::<Paint>()
+            .set_accent_name(format!("{:?}", self.prefs.accent).into());
     }
     fn row(&self, t: &Tool) -> Item {
         Item {
             id: t.id.into(),
             name: t.name.into(),
             detail: t.group.into(),
-            number: format!(
-                "{:02}",
-                TOOLS.iter().position(|x| x.id == t.id).unwrap_or(0) + 1
-            )
-            .into(),
             pinned: self.prefs.pins.iter().any(|id| id == t.id),
         }
     }
     pub fn catalog(&self, ui: &Workbench) {
-        let query = ui.get_filter_text();
+        let query = bounded(&ui.get_filter_text(), 128);
+        if ui.get_filter_text() != query {
+            ui.set_filter_text(query.as_str().into());
+        }
+        let query = query.to_lowercase();
         let cat = ui.get_category();
         let mut rows: Vec<_> = TOOLS
             .iter()
-            .filter(|t| {
+            .zip(&self.search_labels)
+            .filter(|(t, label)| {
                 (cat == "All" || t.group == cat.as_str())
-                    && tools::matches(&query, &format!("{} {} {}", t.name, t.group, t.keywords))
+                    && (query.is_empty() || tools::matches_folded(&query, label))
                     && match self.page() {
                         "pinned" => self.prefs.pins.iter().any(|id| id == t.id),
                         "recent" => self.prefs.recent.iter().any(|id| id == t.id),
                         _ => true,
                     }
             })
-            .map(|t| self.row(t))
+            .map(|(t, _)| self.row(t))
             .collect();
         if self.page() == "recent" {
             rows.sort_by_key(|t| self.prefs.recent.iter().position(|id| id == t.id.as_str()))
         }
         ui.set_catalog(model(rows));
+    }
+
+    fn shortcuts(&self, ui: &Workbench) {
+        let mut quick = Vec::with_capacity(3);
+        let (label, ids) = if !self.prefs.pins.is_empty() {
+            ("Pinned", &self.prefs.pins)
+        } else {
+            ("Recent", &self.prefs.recent)
+        };
+        quick.extend(
+            ids.iter()
+                .take(3)
+                .filter_map(|id| tool(id))
+                .map(|t| self.row(t)),
+        );
+        if quick.is_empty() {
+            ui.set_quick_title("Quick access".into());
+            quick.extend(
+                ["json", "pdf-pages", "video-trim"]
+                    .into_iter()
+                    .filter_map(tool)
+                    .map(|t| self.row(t)),
+            );
+        } else {
+            ui.set_quick_title(label.into());
+        }
+        ui.set_quick(model(quick));
+    }
+
+    fn select_tab(&self, ui: &Workbench) {
+        if let Some(position) = self.tabs.iter().position(|id| *id == self.page()) {
+            ui.set_active_tab(position as i32);
+        }
+    }
+
+    fn update_tabs(&self, ui: &Workbench) {
         ui.set_tabs(model(
             self.tabs
                 .iter()
@@ -134,17 +176,18 @@ impl State {
                 .map(|t| self.row(t))
                 .collect(),
         ));
-        let t = &TOOLS[self.preview];
-        ui.set_featured(t.id.into());
-        ui.set_feature_name(t.name.into());
-        ui.set_feature_copy(t.description.into());
     }
     pub fn commands(&self, ui: &Workbench) {
-        let q = ui.get_query();
+        let q = bounded(&ui.get_query(), 128);
+        if ui.get_query() != q {
+            ui.set_query(q.as_str().into());
+        }
+        let q = q.to_lowercase();
         let mut rows: Vec<_> = TOOLS
             .iter()
-            .filter(|t| tools::matches(&q, &format!("{} {} {}", t.name, t.group, t.keywords)))
-            .map(|t| self.row(t))
+            .zip(&self.search_labels)
+            .filter(|(_, label)| q.is_empty() || tools::matches_folded(&q, label))
+            .map(|(t, _)| self.row(t))
             .collect();
         rows.sort_by_key(|t| {
             self.prefs
@@ -195,6 +238,7 @@ impl State {
             crate::hdr::ui::leave(ui);
         }
         ui.set_page(page.as_str().into());
+        ui.invoke_reset_view();
         ui.set_filter_text("".into());
         ui.set_category("All".into());
         ui.set_notice("".into());
@@ -208,7 +252,9 @@ impl State {
         if let Some(t) = tool(&page) {
             if !self.tabs.contains(&t.id) {
                 self.tabs.push(t.id);
+                self.update_tabs(ui);
             }
+            self.select_tab(ui);
             self.prefs.recent.retain(|id| id != t.id);
             self.prefs.recent.insert(0, page);
             self.save(ui);
@@ -226,6 +272,7 @@ impl State {
             ui.set_secondary(d.second.as_str().into());
             ui.set_mode(d.mode as i32);
             ui.set_tool_name(t.name.into());
+            ui.set_tool_group(t.group.into());
             ui.set_tool_copy(t.description.into());
             ui.set_modes(model(
                 t.modes.iter().map(|s| SharedString::from(*s)).collect(),
@@ -276,7 +323,12 @@ impl State {
         );
         ui.set_export_multiple(export_tool.is_some_and(|tool| tool.multiple()));
         self.show_export_inputs(ui);
-        self.catalog(ui);
+        if matches!(self.page(), "home" | "recent" | "pinned") {
+            self.catalog(ui);
+            if self.page() == "home" {
+                self.shortcuts(ui);
+            }
+        }
     }
 
     pub fn export_inputs(&self, id: &str) -> &[PathBuf] {
@@ -392,7 +444,20 @@ impl State {
                 cats.push(t.group)
             }
         }
-        ui.set_categories(model(cats.into_iter().map(SharedString::from).collect()));
+        ui.set_categories(model(
+            cats.into_iter()
+                .map(|group| Item {
+                    name: group.into(),
+                    detail: TOOLS
+                        .iter()
+                        .filter(|t| group == "All" || t.group == group)
+                        .count()
+                        .to_string()
+                        .into(),
+                    ..Default::default()
+                })
+                .collect(),
+        ));
         self.show(ui);
     }
     pub fn action(&mut self, ui: &Workbench, action: &str, value: &str) {
@@ -406,20 +471,27 @@ impl State {
                 }
             }
             "query" => self.commands(ui),
+            "release-commands" => ui.set_commands(ModelRc::default()),
             "filter" => self.catalog(ui),
             "category" => {
                 ui.set_category(value.into());
                 self.catalog(ui)
             }
-            "preview" => {
-                self.preview = (self.preview
-                    + if value == "previous" {
-                        TOOLS.len() - 1
-                    } else {
-                        1
-                    })
-                    % TOOLS.len();
-                self.catalog(ui);
+            "compact" => {
+                self.prefs.compact = !self.prefs.compact;
+                self.appearance(ui);
+                self.save(ui);
+            }
+            "accent" => {
+                self.prefs.accent = match value {
+                    "Lime" => Accent::Lime,
+                    "Ice" => Accent::Ice,
+                    "Ember" => Accent::Ember,
+                    "Iris" => Accent::Iris,
+                    _ => return,
+                };
+                self.appearance(ui);
+                self.save(ui);
             }
             "pin" => {
                 if let Some(t) = tool(value) {
@@ -430,6 +502,7 @@ impl State {
                     }
                     self.save(ui);
                     self.catalog(ui);
+                    self.shortcuts(ui);
                 }
             }
             "rail" => {
@@ -470,6 +543,8 @@ impl State {
             }
             "close" => {
                 self.tabs.retain(|id| *id != value);
+                self.update_tabs(ui);
+                self.select_tab(ui);
                 self.drafts.remove(value);
                 self.export_inputs.remove(value);
                 if self.local_file_job.is_some_and(|(id, _)| id == value) {
@@ -485,8 +560,6 @@ impl State {
                 if value == self.page() {
                     let next = self.tabs.last().copied().unwrap_or("home");
                     self.go(ui, next)
-                } else {
-                    self.catalog(ui)
                 }
             }
             "swap-watermark" if self.page() == "image-watermark" => {

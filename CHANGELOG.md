@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 — Ridgeline
+
+- Redesigned all 89 native tools with a searchable library, activity strip, compact mode, custom icons, colour options and keyboard navigation.
+- Added default-on Steam HDR controls, individual exclusions and local video track metadata checks.
+- Added a manual GitHub release check in Settings.
+
 ## 0.2.0 — Native prototype
 
 Migrated the workbench and six utilities to Rust and Slint. Added native PNG/JPEG inspection, file selection, preview, drag handling and a cancellable background worker.

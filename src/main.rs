@@ -5,6 +5,7 @@ mod exports;
 mod file_drop;
 mod font_info;
 mod hdr;
+mod icons;
 mod image_effects;
 mod image_exports;
 mod images;
@@ -22,6 +23,10 @@ mod text_more;
 mod text_next;
 mod text_tools;
 mod tools;
+#[cfg(all(test, feature = "software"))]
+mod ui_tests;
+#[cfg(windows)]
+mod updates;
 use slint::{
     ComponentHandle,
     winit_030::{
@@ -53,6 +58,9 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     let ui = Workbench::new()?;
+    icons::install(&ui);
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_can_update(cfg!(windows));
     ui.show()?;
     #[cfg(windows)]
     let _tray = hdr::agent::WorkbenchPresence::start();
@@ -65,6 +73,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let app = state.clone();
     ui.on_action(move |action, value| {
         let Some(ui) = handle.upgrade() else { return };
+        #[cfg(windows)]
+        if ui.get_page() == "settings" {
+            match action.as_str() {
+                "check-updates" => return updates::check(&ui),
+                "open-release" => return updates::open(&ui),
+                _ => {}
+            }
+        }
         if action == "export" {
             exports::choose(&ui, &app);
         } else if action.starts_with("hdr-") && ui.get_page() == "system" {
@@ -165,6 +181,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 s.appearance(&ui);
             }
             WindowEvent::Focused(true) if ui.get_page() == "system" => hdr::ui::refresh(&ui),
+            #[cfg(windows)]
+            WindowEvent::Focused(true) => hdr::ui::refresh_summary(&ui),
             _ => {}
         }
         EventResult::Propagate

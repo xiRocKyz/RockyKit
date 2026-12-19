@@ -1,4 +1,4 @@
-use super::{InstalledGame, same_path, valid_game};
+use super::{InstalledGame, Preferences, same_path, valid_game};
 use hdr_core::library::{Game, Store, steam};
 use std::path::Path;
 
@@ -8,14 +8,27 @@ pub fn discover() -> Vec<InstalledGame> {
 
 const STEAM_HDR_IDS: &[u32] = include!("steam_hdr_ids.in");
 
-pub fn automatic_hdr_games() -> Vec<InstalledGame> {
+pub struct SteamGame {
+    pub app_id: u32,
+    pub game: InstalledGame,
+}
+
+impl SteamGame {
+    pub fn matches(&self, prefs: &Preferences, path: &str) -> bool {
+        !prefs.steam_hdr_disabled
+            && !prefs.excluded_steam_ids.contains(&self.app_id)
+            && self.game.contains_executable(path)
+    }
+}
+
+pub fn automatic_hdr_games() -> Vec<SteamGame> {
     let Some(root) = hdr_win::stores::steam_root() else {
         return Vec::new();
     };
     steam_hdr_games(&root)
 }
 
-fn steam_hdr_games(root: &Path) -> Vec<InstalledGame> {
+fn steam_hdr_games(root: &Path) -> Vec<SteamGame> {
     let read = |path: &Path| hdr_core::files::read_limited(path, 1 << 20).ok().flatten();
     let mut libraries = read(&root.join(r"steamapps\libraryfolders.vdf"))
         .map(|text| steam::library_folders(&text))
@@ -57,7 +70,21 @@ fn steam_hdr_games(root: &Path) -> Vec<InstalledGame> {
                     .then_some(game)
                 })
         });
-    selected_games(source)
+    let mut seen = std::collections::BTreeSet::new();
+    let mut games = source
+        .filter_map(|entry| {
+            let app_id = entry.id.steam_app_id()?;
+            let game = InstalledGame {
+                name: entry.name,
+                directory: entry.install_dir,
+                executable: None,
+            };
+            (game.valid() && seen.insert(app_id)).then_some(SteamGame { app_id, game })
+        })
+        .take(512)
+        .collect::<Vec<_>>();
+    games.sort_unstable_by(|a, b| a.game.name.cmp(&b.game.name));
+    games
 }
 
 fn selected_games(source: impl IntoIterator<Item = Game>) -> Vec<InstalledGame> {
@@ -118,7 +145,17 @@ mod tests {
         }
         let games = steam_hdr_games(root.path());
         assert_eq!(games.len(), 1);
-        assert!(games[0].contains_executable(&format!(r"{}\bin\game.exe", games[0].directory)));
-        assert!(!games[0].contains_executable(&format!(r"{}\crashreport.exe", games[0].directory)));
+        let game = &games[0];
+        let path = format!(r"{}\bin\game.exe", game.game.directory);
+        let mut prefs = Preferences::default();
+        assert!(game.matches(&prefs, &path));
+        assert!(!game.matches(&prefs, &format!(r"{}\crashreport.exe", game.game.directory)));
+        prefs.excluded_steam_ids.insert(1091500);
+        assert!(!game.matches(&prefs, &path));
+        prefs.excluded_steam_ids.clear();
+        prefs.steam_hdr_disabled = true;
+        assert!(!game.matches(&prefs, &path));
+        prefs.games.push(path.clone());
+        assert!(prefs.watches_game(&path));
     }
 }

@@ -18,6 +18,8 @@ pub(crate) mod launch;
 #[cfg(windows)]
 mod library;
 #[cfg(windows)]
+mod media;
+#[cfg(windows)]
 mod mods;
 #[cfg(windows)]
 mod player_setup;
@@ -40,6 +42,9 @@ pub struct Preferences {
     pub video_labels_disabled: bool,
     pub video_players: Vec<String>,
     pub video_disabled: bool,
+    pub steam_hdr_disabled: bool,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub excluded_steam_ids: BTreeSet<u32>,
     pub games: Vec<String>,
     pub installed_games: Vec<InstalledGame>,
     pub mode: Mode,
@@ -311,6 +316,7 @@ pub fn same_path(left: &str, right: &str) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Player {
     Mpv,
+    Embedded,
     Stremio,
     Nuvio,
     Legacy,
@@ -320,12 +326,13 @@ pub enum Player {
 
 impl Player {
     pub fn from_exe(name: &str) -> Option<Self> {
-        let mut buffer = [0u8; 24];
+        let mut buffer = [0u8; 48];
         let name_bytes = buffer.get_mut(..name.len())?;
         name_bytes.copy_from_slice(name.as_bytes());
         name_bytes.make_ascii_lowercase();
         match std::str::from_utf8(name_bytes).ok()? {
-            "mpv.exe" | "mpvnet.exe" => Some(Self::Mpv),
+            "mpv.exe" | "mpvnet.exe" | "mpv.com" | "mpv-1.exe" | "mpv-2.exe" | "mpvqt.exe"
+            | "mpv-git.exe" => Some(Self::Mpv),
             "stremio.exe" | "stremio-shell.exe" | "stremio-shell-ng.exe" => Some(Self::Stremio),
             "nuvio.exe" | "nuvio-player.exe" | "nuviodesktop.exe" => Some(Self::Nuvio),
             "vlc.exe"
@@ -349,9 +356,29 @@ impl Player {
             | "kmplayer.exe"
             | "kmplayer64.exe"
             | "gom.exe"
-            | "gom64.exe" => Some(Self::Legacy),
+            | "gom64.exe"
+            | "mpc-hc_x64.exe"
+            | "mpc-be_x64.exe"
+            | "mpc-hc_x86.exe"
+            | "mpc-be_x86.exe"
+            | "mpc-hc-arm64.exe"
+            | "jellyfin desktop.exe"
+            | "jellyfindesktop.exe"
+            | "plex media player.exe"
+            | "emby.theater.exe"
+            | "emby theater.exe"
+            | "5kplayer.exe"
+            | "bomi.exe"
+            | "haruna.exe"
+            | "qtplayer.exe"
+            | "powerdvd.exe"
+            | "zoomplayer.exe"
+            | "zplayer.exe"
+            | "windowsmediaplayer.exe"
+            | "mpc-hc_nvo.exe" => Some(Self::Legacy),
             "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe"
-            | "vivaldi.exe" => Some(Self::Browser),
+            | "vivaldi.exe" | "librewolf.exe" | "waterfox.exe" | "zen.exe" | "chromium.exe"
+            | "floorp.exe" => Some(Self::Browser),
             _ => None,
         }
     }
@@ -365,7 +392,7 @@ impl Player {
         match self {
             Self::Mpv | Self::Stremio => mpv_marker(title).unwrap_or_else(label),
             Self::Browser => title.contains("\u{27E6}HDR\u{27E7}"),
-            Self::Nuvio => false,
+            Self::Nuvio | Self::Embedded => false,
             _ => label(),
         }
     }
@@ -399,6 +426,23 @@ fn mpv_marker(title: &str) -> Option<bool> {
     }
 }
 
+// Compact release labels can join formats without spaces. Ordinary folder
+// names (even "HDR10") must not qualify the file below them.
+fn release_separator(left: &str, right: &str) -> bool {
+    let separator = |c: char| !c.is_ascii_alphanumeric();
+    let a = left.rsplit(separator).next().unwrap_or("");
+    let b = right.split(separator).next().unwrap_or("");
+    let token = |s: &str| {
+        [
+            "2160p", "1080p", "4k", "uhd", "hevc", "h265", "av1", "dv", "hdr", "hdr10", "hlg",
+            "dovi", "sdr",
+        ]
+        .iter()
+        .any(|v| s.eq_ignore_ascii_case(v))
+    };
+    token(a) && token(b) && left.contains([' ', '.', '[', '('])
+}
+
 // Adapted from the upstream title tokenization. Ignore URL parameters, directories and SDR conversions.
 fn media_label_hdr(label: &str) -> bool {
     media_label_range(label) == Some(true)
@@ -412,9 +456,11 @@ fn media_label_range(label: &str) -> Option<bool> {
     } else if label.contains('\\')
         || label.starts_with('/')
         || label.as_bytes().get(1) == Some(&b':') && label.contains('/')
-        || label
-            .match_indices('/')
-            .any(|(i, _)| !label[..i].ends_with(' ') || !label[i + 1..].starts_with(' '))
+        || label.match_indices('/').any(|(i, _)| {
+            let left = &label[..i];
+            let right = &label[i + 1..];
+            !(left.ends_with(' ') && right.starts_with(' ') || release_separator(left, right))
+        })
     {
         (label.rsplit(['/', '\\']).next()?, true)
     } else {
@@ -455,6 +501,16 @@ fn media_label_range(label: &str) -> Option<bool> {
             "dav1",
             "smpte2084",
             "st2084",
+            "hdr10p",
+            "dovihdr10",
+            "dovihdr10plus",
+            "hdr10dv",
+            "hdrdv",
+            "hdr10dovi",
+            "hdr10plusdv",
+            "bt2100pq",
+            "bt2100hlg",
+            "aribstdb67",
         ]
         .iter()
         .any(|s| word.eq_ignore_ascii_case(s))
@@ -463,8 +519,25 @@ fn media_label_range(label: &str) -> Option<bool> {
                 .iter()
                 .any(|tag| previous.eq_ignore_ascii_case(tag))
                 && word == "2084"
+            || word.eq_ignore_ascii_case("pq")
+                && (video_resolution
+                    || ["bt2100", "bt2020", "2100", "2020", "transfer"]
+                        .iter()
+                        .any(|tag| previous.eq_ignore_ascii_case(tag)))
+            || previous.eq_ignore_ascii_case("std") && word.eq_ignore_ascii_case("b67")
             || video_resolution && word.eq_ignore_ascii_case("dv");
-        if ["sdr", "hdr2sdr", "tonemapped", "nonhdr", "nohdr"]
+        if previous.eq_ignore_ascii_case("tone") && word.eq_ignore_ascii_case("mapped")
+            || [
+                "sdr",
+                "hdr2sdr",
+                "tonemapped",
+                "nonhdr",
+                "nohdr",
+                "fakesdr",
+                "hdrtosdr",
+                "hdr10tosdr",
+                "hdr10sdr",
+            ]
             .iter()
             .any(|s| word.eq_ignore_ascii_case(s))
             || marker
@@ -595,6 +668,8 @@ mod tests {
         let netflix = "\u{27E6}Video netflix\u{27E7} Movie";
         let hdr = "\u{27E6}HDR\u{27E7} Movie";
         assert!(prefs.mode == Mode::Automatic);
+        assert!(!prefs.steam_hdr_disabled);
+        assert!(prefs.excluded_steam_ids.is_empty());
         assert!(Player::Browser.video_wants_hdr(None, hdr, false, &prefs));
         assert!(!Player::Browser.video_wants_hdr(None, netflix, true, &prefs));
         prefs.streaming_sites.insert(StreamingSite::Netflix);
@@ -647,12 +722,18 @@ mod tests {
             "Example S01E01 · 2160p / HDR10+ / HEVC",
             "Example.S01E02.2160p.DVHDR10.HEVC.mkv",
             "Example S01E03 [SMPTE ST 2084]",
+            "Example.2160p.DV/HDR10.HEVC",
+            "Example.2160p.HDR10DV",
+            "Example BT.2100 PQ",
+            "Example ARIB STD-B67",
         ] {
             assert_eq!(media_label_range(label), Some(true), "{label}");
         }
         for label in [
             "Example S01E04 · 2160p / HDR to SDR / HEVC",
             "Example.S01E05.No.HDR10.mkv",
+            "Example.S01E05.2160p.HDR10/SDR",
+            "Example.HDR10.tone-mapped.mkv",
         ] {
             assert_eq!(media_label_range(label), Some(false), "{label}");
         }

@@ -6,6 +6,32 @@ use crate::{HdrChoice, Workbench};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{io, path::Path, time::Duration};
 
+// A focus-time snapshot for the status strip. No idle polling or game model rebuild.
+#[cfg(windows)]
+pub fn refresh_summary(ui: &Workbench) {
+    summary(ui, super::agent::status());
+}
+
+#[cfg(windows)]
+fn summary(ui: &Workbench, status: Option<super::agent::Status>) {
+    use super::agent::Status;
+    let label = match status {
+        Some(Status::Active) => "HDR requested",
+        Some(Status::Watching) => "Watching for HDR",
+        Some(Status::Paused) => "Auto HDR paused",
+        Some(Status::NuvioFormatUnavailable) => "Nuvio · HDR format unknown",
+        Some(Status::Unsupported) => "HDR unavailable",
+        Some(Status::Error) => "Check HDR settings",
+        Some(Status::Off) => "Auto HDR off",
+        None => "HDR watcher stopped",
+    };
+    ui.set_system_summary(label.into());
+    ui.set_system_active(matches!(
+        status,
+        Some(Status::Active | Status::Watching | Status::NuvioFormatUnavailable)
+    ));
+}
+
 pub fn refresh(ui: &Workbench) {
     ui.set_hdr_available(cfg!(windows));
     let prefs = Preferences::path()
@@ -13,6 +39,18 @@ pub fn refresh(ui: &Workbench) {
         .map(Preferences::load)
         .unwrap_or_default();
     ui.set_hdr_enabled(prefs.enabled);
+    ui.set_hdr_steam(!prefs.steam_hdr_disabled);
+    let titles = ui.get_hdr_steam_titles();
+    for (index, mut title) in titles.iter().enumerate() {
+        let enabled = title
+            .id
+            .parse::<u32>()
+            .is_ok_and(|id| !prefs.excluded_steam_ids.contains(&id));
+        if title.selected != enabled {
+            title.selected = enabled;
+            titles.set_row_data(index, title);
+        }
+    }
     ui.set_hdr_title_hints(!prefs.video_labels_disabled);
     ui.set_hdr_extra_players(ModelRc::new(VecModel::from(
         prefs
@@ -74,6 +112,7 @@ pub fn refresh(ui: &Workbench) {
         }
         ui.set_hdr_startup(super::startup::enabled());
         let agent_status = agent::status();
+        summary(ui, agent_status);
         ui.set_hdr_watcher_running(agent_status.is_some());
         let status = match agent_status {
             Some(Status::Watching) => "Watching for HDR games and video playback",
@@ -102,8 +141,8 @@ pub fn refresh(ui: &Workbench) {
 
 pub fn action(ui: &Workbench, action: &str, value: &str) {
     #[cfg(windows)]
-    if action == "hdr-discover" {
-        discover(ui);
+    if matches!(action, "hdr-discover" | "hdr-steam-list") {
+        discover(ui, action == "hdr-steam-list");
         return;
     }
     if action == "hdr-refresh" {
@@ -146,6 +185,22 @@ pub fn action(ui: &Workbench, action: &str, value: &str) {
     let mut prefs = Preferences::load(&path);
     match action {
         "hdr-toggle" if cfg!(windows) => prefs.enabled = !prefs.enabled,
+        "hdr-steam" if cfg!(windows) => prefs.steam_hdr_disabled = !prefs.steam_hdr_disabled,
+        "hdr-steam-title" if cfg!(windows) => {
+            let Ok(id) = value.parse::<u32>() else {
+                return;
+            };
+            if !ui
+                .get_hdr_steam_titles()
+                .iter()
+                .any(|game| game.id == value)
+            {
+                return;
+            }
+            if !prefs.excluded_steam_ids.remove(&id) {
+                prefs.excluded_steam_ids.insert(id);
+            }
+        }
         "hdr-mode" if cfg!(windows) => prefs.mode = prefs.mode.next(),
         "hdr-title-hints" if cfg!(windows) => {
             prefs.video_labels_disabled = !prefs.video_labels_disabled
@@ -444,6 +499,7 @@ fn apply(enabled: bool) -> io::Result<()> {
 pub fn leave(ui: &Workbench) {
     ui.set_hdr_scan_generation(ui.get_hdr_scan_generation().wrapping_add(1));
     ui.set_hdr_discovered(ModelRc::default());
+    ui.set_hdr_steam_titles(ModelRc::default());
     ui.set_hdr_game_id("".into());
     ui.set_hdr_shortcuts_dirty(false);
 }
@@ -517,7 +573,7 @@ fn mod_action(ui: &Workbench, root: std::path::PathBuf, name: String, program: s
 }
 
 #[cfg(windows)]
-fn discover(ui: &Workbench) {
+fn discover(ui: &Workbench, steam_only: bool) {
     if ui.get_hdr_scanning() {
         return;
     }
@@ -528,6 +584,37 @@ fn discover(ui: &Workbench) {
     if std::thread::Builder::new()
         .name("hdr-library".into())
         .spawn(move || {
+            if steam_only {
+                let titles = super::library::automatic_hdr_games();
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_hdr_scanning(false);
+                    if ui.get_page() != "system" || ui.get_hdr_scan_generation() != generation {
+                        return;
+                    }
+                    if titles.is_empty() {
+                        ui.set_notice(
+                            "No installed Steam games with advertised HDR support were found."
+                                .into(),
+                        );
+                    }
+                    let prefs = Preferences::path()
+                        .as_deref()
+                        .map(Preferences::load)
+                        .unwrap_or_default();
+                    ui.set_hdr_steam_titles(ModelRc::new(VecModel::from(
+                        titles
+                            .into_iter()
+                            .map(|entry| HdrChoice {
+                                id: entry.app_id.to_string().into(),
+                                name: entry.game.name.into(),
+                                selected: !prefs.excluded_steam_ids.contains(&entry.app_id),
+                                executable: Default::default(),
+                            })
+                            .collect::<Vec<_>>(),
+                    )));
+                });
+                return;
+            }
             let games = super::library::discover();
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 ui.set_hdr_scanning(false);
@@ -571,10 +658,13 @@ fn refresh_soon(ui: &Workbench) {
     refresh(ui);
     let weak = ui.as_weak();
     slint::Timer::single_shot(Duration::from_millis(550), move || {
-        if let Some(ui) = weak.upgrade()
-            && ui.get_page() == "system"
-        {
-            refresh(&ui);
+        if let Some(ui) = weak.upgrade() {
+            if ui.get_page() == "system" {
+                refresh(&ui);
+            } else {
+                #[cfg(windows)]
+                refresh_summary(&ui);
+            }
         }
     });
 }

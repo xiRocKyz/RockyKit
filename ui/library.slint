@@ -1,0 +1,176 @@
+import { ScrollView, ListView } from "std-widgets.slint";
+import { Item, Paint, KeyButton, InputField, Label, Technical, Rule, Pressable, Glyph } from "controls.slint";
+
+export component ToolRow inherits Rectangle {
+    in property <Item> item;
+    in property <bool> selected;
+    in property <bool> command;
+    callback launch();
+    callback pin();
+    height:Paint.compact ? 35px : 46px;
+    HorizontalLayout {
+        padding-right:14px;
+        Pressable {
+            help:root.item.name; horizontal-stretch:1;
+            activated=>{root.launch();}
+            background:self.hovered || root.selected ? Paint.selected : transparent;
+            HorizontalLayout {
+                padding-left:12px; padding-right:12px; spacing:16px;
+                Rectangle {width:20px;
+                    Glyph {symbol:root.item.detail=="Action" ? "Action" : root.item.id;size:19px;
+                        colorize:root.selected ? Paint.accent : Paint.muted;}
+                }
+                Label {text:root.item.name; font-weight:500; font-size:15px; horizontal-stretch:1;}
+                Technical {text:root.item.detail; width:90px;}
+            }
+        }
+        if !root.command: KeyButton {
+            symbol:"star"; quiet:true; marked:root.item.pinned;
+            height:parent.height; width:42px;
+            help:(root.item.pinned ? "Unpin " : "Pin ") + root.item.name;
+            activated=>{root.pin();}
+            if root.item.pinned: Rectangle {width:5px;height:5px;background:Paint.accent;border-radius:3px;}
+        }
+    }
+    Rule {y:parent.height - 1px;}
+}
+
+export component Library inherits HorizontalLayout {
+    in property <[Item]> catalog;
+    in property <[Item]> categories;
+    in property <[Item]> quick;
+    in property <string> quick-title;
+    in property <string> page;
+    in property <string> category;
+    in property <bool> collapsed;
+    in property <bool> busy;
+    in property <bool> focus-request;
+    changed focus-request=>{search.take-focus();}
+    in-out property <string> query;
+    callback action(string,string);
+    private property <bool> narrow: collapsed || self.width<900px || Paint.compact;
+    private property <int> current;
+    private property <string> hint;
+    changed catalog=>{root.current=min(root.current,max(0,root.catalog.length - 1));}
+    function reset-list(){root.current=0;results.content-y=0px;}
+    changed page=>{reset-list();}
+    changed category=>{reset-list();}
+    function launch(){
+        if (catalog.length>0) {root.action("go",catalog[min(current,catalog.length - 1)].id);}
+    }
+    Rectangle {
+        width:root.narrow ? 64px : 208px; background:Paint.rail;
+        VerticalLayout {
+            padding-left:9px;padding-right:9px;padding-top:12px;spacing:8px;
+            if root.width>=900px && !Paint.compact: HorizontalLayout {
+                height:34px;
+                if !root.narrow: Technical {text:"  LIBRARY";horizontal-stretch:1;}
+                KeyButton {symbol:"rail";quiet:true;help:"Toggle category labels";width:42px;
+                    activated=>{root.action("rail","");}}
+            }
+            ScrollView {
+                vertical-stretch:1; horizontal-scrollbar-policy:always-off;
+                VerticalLayout {
+                    spacing:2px;
+                    for cat in root.categories: Pressable {
+                        height:Paint.compact ? 33px : 38px;
+                        changed hovered=>{
+                            if self.hovered {root.hint=cat.name;}
+                            else if root.hint==cat.name {root.hint="";}
+                        }
+                        help:cat.name;activated=>{root.action("category",cat.name);}
+                        private property <bool> active:cat.name==root.category;
+                        background:active || self.hovered ? Paint.selected : transparent;
+                        HorizontalLayout {
+                            padding-left:13px; padding-right:13px;spacing:12px;
+                            Rectangle {width:19px; Glyph {symbol:cat.name;colorize:cat.name==root.category ? Paint.accent : Paint.muted;} }
+                            if !root.narrow: Label {text:cat.name=="All" ? "All tools" : cat.name;horizontal-stretch:1;
+                                color:cat.name==root.category ? Paint.accent : Paint.ink;}
+                            if !root.narrow: Technical {text:cat.detail;}
+                        }
+                    }
+                    Rectangle {vertical-stretch:1;}
+                }
+            }
+            if !root.narrow && root.height>610px: Image {height:94px;source:@image-url("../assets/ridge.svg");colorize:Paint.accent;image-fit:contain;}
+        }
+    }
+    Rectangle {width:1px;background:Paint.rule;}
+    VerticalLayout {
+        padding:Paint.inset; padding-bottom:6px; spacing:Paint.gap;
+        HorizontalLayout {
+            height:Paint.compact ? 39px : 50px; spacing:12px;
+            FocusScope {
+                horizontal-stretch:1;forward-focus:search;
+                capture-key-pressed(e)=>{
+                    if (e.text==Key.DownArrow || e.text==Key.UpArrow) {
+                        root.current=max(0,min(root.catalog.length - 1,root.current+(e.text==Key.DownArrow ? 1 : -1)));
+                        if root.catalog.length>0 {results.ensure-row-visible(root.current,ScrollBehavior.instant);}
+                        return accept;
+                    }
+                    if e.text==Key.Escape {root.query="";root.action("filter","");root.reset-list();return accept;}
+                    return reject;
+                }
+                search := InputField {
+                    search:true; clearable:true;
+                    hint:root.page=="pinned" ? "Search pinned tools…" : root.page=="recent" ? "Search recently used tools…" : "Find a tool…";
+                    value <=> root.query;
+                    edited(t)=>{root.reset-list();root.action("filter",t);}
+                    accepted=>{root.launch();}
+                }
+            }
+            if root.page=="home": KeyButton {
+                text:"Open files…";symbol:"open";enabled:!root.busy; height:search.height;
+                activated=>{root.action("open-file","");}
+            }
+        }
+        if root.page=="home" && root.category=="All" && root.query=="" && !Paint.compact && root.height>=485px: VerticalLayout {
+            height:110px;spacing:9px;
+            Technical {text:root.quick-title;color:Paint.accent;height:19px;}
+            HorizontalLayout {
+                spacing:10px;
+                for item in root.quick: Pressable {
+                    horizontal-stretch:1; min-width:0px; preferred-width:1px; height:72px;
+                    background:self.hovered ? Paint.selected : Paint.panel;
+                    border-color:self.focused ? Paint.accent : Paint.rule;
+                    help:item.name; activated=>{root.action("go",item.id);}
+                    HorizontalLayout {padding:12px;spacing:11px;
+                        Rectangle {width:24px;Glyph {symbol:item.id;size:23px;colorize:Paint.accent;}}
+                        VerticalLayout {
+                            alignment:center;spacing:3px;
+                            Label {text:item.name;font-weight:600;}
+                            Technical {text:item.detail;}
+                        }
+                    }
+                }
+            }
+            Rectangle {height:1px;}
+        }
+        HorizontalLayout {
+            height:20px; spacing:10px;
+            Technical {
+                text:root.page=="pinned" ? "Pinned tools" : root.page=="recent" ? "Recently used"
+                    : root.query!="" ? "Matches" : root.category=="All" ? "All tools" : root.category;
+                color:Paint.accent;
+            }
+            Technical {text:root.catalog.length;}
+            Rectangle {horizontal-stretch:1; Rule {}}
+            if root.narrow && root.hint!="": Technical {text:root.hint;color:Paint.accent;}
+            if (!root.narrow || root.hint=="") && root.category!="All" && (root.page!="home" || root.query!=""): Technical {text:root.category;}
+        }
+        if root.catalog.length==0: Label {
+            vertical-stretch:0;
+            text:root.query!="" || root.category!="All" ? "No matches. Clear the search or try another category."
+                : root.page=="pinned" ? "Select the star beside a tool to pin it here." : "Tools you open will appear here.";
+            color:Paint.muted;wrap:word-wrap;
+        }
+        results := ListView {
+            vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+            for tool[i] in root.catalog: ToolRow {
+                item:tool; selected:search.active && root.current==i;
+                launch=>{root.action("go",tool.id);}
+                pin=>{root.action("pin",tool.id);}
+            }
+        }
+    }
+}

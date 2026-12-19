@@ -65,6 +65,23 @@ fn stock_window_tracks_each_episode_and_ignores_hidden_signals() {
         assert_eq!(evidence(false), None);
     }
     assert_ne!(
+        unsafe { SetWindowTextW(player, w!("D:\\Clips\\example.mkv")) },
+        0
+    );
+    assert_eq!(
+        format_signal(root.0, Player::Nuvio, true).source,
+        Some(PathBuf::from(r"D:\Clips\example.mkv"))
+    );
+    assert!(format_signal(root.0, Player::Nuvio, false).source.is_none());
+    assert_ne!(
+        unsafe { SetWindowTextW(player, w!("Example BT.2100 PQ")) },
+        0
+    );
+    assert_eq!(
+        format_signal(root.0, Player::Embedded, true).evidence(None),
+        Some(true)
+    );
+    assert_ne!(
         unsafe { SetWindowTextW(player, w!("Example S01E05 HDR10")) },
         0
     );

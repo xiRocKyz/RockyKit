@@ -1,5 +1,18 @@
 # Native performance baseline
 
+## RockyKit 0.3.0
+
+Windows x64, MSVC release, Slint software renderer. Two launches per screen on the HDR test PC, alternating between Home and System. Each run waited 800 ms after the main window handle appeared, then sampled process CPU for two seconds. Figures cover the foreground application with no files open. The separate tray watcher is excluded.
+
+| Screen | Previous working set | 0.3.0 working set | Previous private bytes | 0.3.0 private bytes | 0.3.0 window handle |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Home | 31.79–32.32 MiB | 29.10–29.11 MiB | 11.04–11.05 MiB | 8.22–8.27 MiB | 29–33 ms |
+| System | 29.29–29.30 MiB | 29.01–29.02 MiB | 7.93–7.94 MiB | 7.77–7.81 MiB | 35 ms |
+
+The process CPU counter recorded 0 ms in every idle sample. These short, warm runs do not measure sustained activity, the first painted frame or cold-start latency. The executable grew from 27,017,728 to 29,750,272 bytes. Virtualized lists and lazy icons limit the number of rows and images kept in memory. The release check uses a short-lived worker only when requested.
+
+With the Workbench closed, the 0.3.0 tray watcher used 13.46 MiB working set and 2.16 MiB private bytes. The process CPU counter recorded 0 ms over ten idle seconds with automatic game and fullscreen video detection enabled.
+
 ## December 2026 Windows renderer comparison
 
 Windows 11 build 26300.9974 with an NVIDIA GeForce RTX 5080 (driver 32.0.16.1742) and two HDR displays. Rust 1.100.1 with the Windows MSVC toolchain and Slint 1.19.1. Each sample launched directly into System, waited 800 ms after finding the main window and sampled two idle seconds.

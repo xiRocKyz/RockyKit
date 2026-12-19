@@ -946,8 +946,11 @@ pub fn positive_integer(value: &str, maximum: u32, label: &str) -> Result<u32, S
 }
 
 pub fn matches(query: &str, label: &str) -> bool {
-    let label = label.to_lowercase();
-    query.to_lowercase().split_whitespace().all(|word| {
+    matches_folded(&query.to_lowercase(), &label.to_lowercase())
+}
+
+pub fn matches_folded(query: &str, label: &str) -> bool {
+    query.split_whitespace().all(|word| {
         let mut chars = label.chars();
         word.chars().all(|c| chars.by_ref().any(|s| s == c))
     })

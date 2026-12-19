@@ -1,3 +1,3 @@
 # Motion system
 
-Navigation width, hover feedback, file hover and job progress use Slint property animations. Full uses a 220 ms navigation duration, Reduced shortens transitions, and Disabled removes them. Windows client-area animation preferences influence Full mode. No repeating decorative timer runs while idle. Shared-element workspace transitions and per-tab entrance/exit choreography remain open.
+Button hover, switch travel, file hover and task progress use interruptible Slint property animations. Full uses 120 ms, Reduced uses 45 ms and Disabled removes these transitions. Windows client-area animation preferences influence Full mode. Category collapse and density changes update the layout immediately. The contours and media illustrations are static. There is no repeating decorative timer.

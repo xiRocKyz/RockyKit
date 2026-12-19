@@ -22,12 +22,24 @@ pub enum Motion {
     Reduced,
     Disabled,
 }
+#[derive(Clone, Copy, Default, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    #[default]
+    Lime,
+    Ice,
+    Ember,
+    Iris,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub theme: Theme,
     pub motion: Motion,
     pub collapsed: bool,
+    pub compact: bool,
+    pub accent: Accent,
     pub pins: Vec<String>,
     pub recent: Vec<String>,
 }
@@ -70,7 +82,18 @@ mod tests {
         let path = dir.path().join("settings.json");
         fs::write(&path, "{").unwrap();
         assert_eq!(Settings::load(&path).theme, Theme::System);
+        fs::write(
+            &path,
+            r#"{"theme":"light","collapsed":true,"pins":["json"]}"#,
+        )
+        .unwrap();
+        let old = Settings::load(&path);
+        assert!(old.collapsed && !old.compact);
+        assert_eq!(old.accent, Accent::Lime);
+        assert_eq!(old.theme, Theme::Light);
         let s = Settings {
+            compact: true,
+            accent: Accent::Ember,
             theme: Theme::Dark,
             pins: vec!["json".into(), "unknown".into(), "json".into()],
             ..Default::default()
@@ -78,6 +101,8 @@ mod tests {
         s.save(&path).unwrap();
         let read = Settings::load(&path);
         assert_eq!(read.theme, Theme::Dark);
+        assert!(read.compact);
+        assert_eq!(read.accent, Accent::Ember);
         assert_eq!(read.pins, ["json"]);
     }
 }

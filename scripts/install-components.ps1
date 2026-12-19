@@ -1,5 +1,12 @@
-param([string]$Destination = (Join-Path $PSScriptRoot '../target/release/components'))
+param([string]$Destination)
 $ErrorActionPreference='Stop'
+if (-not $Destination) {
+    $Destination = if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '../rockykit.exe') -PathType Leaf) {
+        Join-Path $PSScriptRoot '../components'
+    } else {
+        Join-Path $PSScriptRoot '../target/release/components'
+    }
+}
 $packages=@(
     @{Name='qpdf'; Url='https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-mingw64.zip'; Hash='773d2fa0c7d161e2271430734338e560a07b25d0edf11ceee8e53de435012766'}
     @{Name='ffmpeg'; Url='https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'; Hash='b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'}

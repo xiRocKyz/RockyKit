@@ -1,8 +1,10 @@
 # RockyKit
 
-A native offline utility workbench built with Rust and Slint. Use Ctrl+K to open 89 tools. Use **Open files…** on the Workbench or drop files onto the window. The worker reports progress and supports cancellation. Text inputs stay in memory. Appearance, pins and recent tool IDs are saved locally.
+A native offline utility workbench built with Rust and Slint. Use Ctrl+K to search 89 tools and actions, or Ctrl+F to filter the current library. Use the arrow keys and Enter to open a match. Use **Open files…** on the Workbench or drop files onto the window. The worker reports progress and supports cancellation. Text inputs stay in memory. Appearance, pins and recent tool IDs are saved locally.
 
-**System** contains optional Windows features. Its notification-area watcher switches HDR for selected games and supported video players. Automatic video detection sets up compatible mpv and Stremio profiles and uses explicit HDR media labels from Nuvio and other recognized players. System also offers game discovery, timing, HDR shortcuts and graphics controls. [System and playback setup](docs/system-hdr.md)
+Get the [Windows x64 release](https://github.com/xiRocKyz/RockyKit/releases/latest). The smaller ZIP includes Auto HDR and all native tools. Choose the full ZIP for offline access to the optional PDF, audio and video components. Extract the ZIP and launch `rockykit.exe`. In **Settings**, choose a theme, accent colour and compact mode. **Check for updates** contacts GitHub only when clicked and offers the release page for a newer stable version.
+
+**System** contains optional Windows features. Its notification-area watcher switches HDR for catalogued Steam games, manually selected games and supported video players. **HDR-ready Steam games** defaults to on. Use **Manage games** to exclude individual Steam titles. Automatic video detection sets up compatible mpv and Stremio profiles and checks exposed local file headers and explicit HDR media labels from Nuvio and other recognized players. System also offers game discovery, timing, HDR shortcuts and graphics controls. [System and playback setup](docs/system-hdr.md)
 
 ## Run and verify
 
