@@ -13,15 +13,18 @@ use windows_sys::Win32::{
     },
 };
 
+pub(super) mod nuvio;
+
 const SCRIPT: &str = "scripts/rockykit-automatic-hdr-v1.lua";
 
-pub fn sync(preferences: &Path, enabled: bool) {
+pub fn sync(preferences: &Path, enabled: bool, nuvio_enabled: bool) {
     // The desktop regression watcher uses temporary preferences and separate player profiles.
     if Preferences::path().as_deref() != Some(preferences) {
         return;
     }
     if let Some(dirs) = directories::BaseDirs::new() {
         sync_profiles(preferences, dirs.config_dir(), enabled);
+        nuvio::sync(&dirs, nuvio_enabled);
     }
 }
 

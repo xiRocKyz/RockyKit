@@ -90,6 +90,7 @@ const SWITCH_LABELS: u32 = 20;
 const SWITCH_FULLSCREEN: u32 = 21;
 const SWITCH_RTX_VIDEO: u32 = 22;
 const SWITCH_STEAM: u32 = 23;
+const SWITCH_NUVIO: u32 = 24;
 const FIRST_SITE: u32 = 32;
 const FIRST_MODE: u32 = 48;
 const FIRST_PAUSE: u32 = 56;
@@ -236,7 +237,7 @@ pub fn apply(enabled: bool) -> io::Result<()> {
         let executable = std::env::current_exe()?;
         Command::new(executable).arg("--hdr-agent").spawn()?;
     } else if let Some(path) = Preferences::path() {
-        super::player_setup::sync(&path, false);
+        super::player_setup::sync(&path, false, false);
     }
     Ok(())
 }
@@ -908,6 +909,15 @@ impl Agent {
             }
             return;
         }
+        // A player installed after the watcher started is picked up on its
+        // first window. The running player keeps its current decoder.
+        if player == Some(Player::Nuvio)
+            && self.prefs.use_nuvio()
+            && Preferences::path().as_deref() == Some(&self.prefs_path)
+            && let Some(dirs) = directories::BaseDirs::new()
+        {
+            super::player_setup::nuvio::sync(&dirs, true);
+        }
         let mut wait = null_mut();
         if unsafe {
             RegisterWaitForSingleObject(
@@ -1252,8 +1262,10 @@ impl Agent {
     fn reload_settings(&mut self) {
         let prefs = Preferences::load(&self.prefs_path);
         let setup = prefs.enabled && !prefs.video_disabled;
-        if setup != (self.prefs.enabled && !self.prefs.video_disabled) {
-            super::player_setup::sync(&self.prefs_path, setup);
+        if setup != (self.prefs.enabled && !self.prefs.video_disabled)
+            || prefs.use_nuvio() != self.prefs.use_nuvio()
+        {
+            super::player_setup::sync(&self.prefs_path, setup, prefs.use_nuvio());
         }
         if self.prefs.mode != prefs.mode || self.prefs.enabled != prefs.enabled {
             self.ownership.clear_overrides();
@@ -1333,7 +1345,7 @@ impl Agent {
             SWITCH_STEAM => {
                 self.change_settings(|prefs| prefs.steam_hdr_disabled = !prefs.steam_hdr_disabled)
             }
-            SWITCH_HDR => self.change_settings(|prefs| prefs.enabled = !prefs.enabled),
+            SWITCH_HDR => self.change_settings(Preferences::toggle_hdr),
             SWITCH_STARTUP if Preferences::path().as_deref() == Some(&self.prefs_path) => {
                 match startup::set(!startup::enabled()) {
                     Ok(()) => self.reload_settings(),
@@ -1341,9 +1353,8 @@ impl Agent {
                 }
             }
             SWITCH_SHORTCUTS => self.change_settings(|prefs| prefs.shortcuts = !prefs.shortcuts),
-            SWITCH_VIDEO => {
-                self.change_settings(|prefs| prefs.video_disabled = !prefs.video_disabled)
-            }
+            SWITCH_VIDEO => self.change_settings(Preferences::toggle_video),
+            SWITCH_NUVIO => self.change_settings(Preferences::toggle_nuvio),
             SWITCH_LABELS => self.change_settings(|prefs| {
                 prefs.video_labels_disabled = !prefs.video_labels_disabled
             }),
@@ -1548,7 +1559,7 @@ fn tray_icon(hwnd: HWND, status: Status, operation: u32) -> bool {
         Status::Unsupported => "RockyKit · Display does not support HDR",
         Status::Error => "RockyKit · HDR operation needs attention",
         Status::Off => "RockyKit · Automatic HDR off",
-        Status::NuvioFormatUnavailable => "RockyKit · Nuvio’s HDR format is unavailable",
+        Status::NuvioFormatUnavailable => "RockyKit · Video HDR format unknown",
     };
     for (dest, ch) in data.szTip.iter_mut().zip(label.encode_utf16()) {
         *dest = ch;
@@ -1611,7 +1622,7 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
             Status::Unsupported => w!("HDR unsupported on the active display"),
             Status::Error => w!("An HDR setting or display change needs attention"),
             Status::Off => w!("Automatic HDR switching is off"),
-            Status::NuvioFormatUnavailable => w!("Nuvio’s HDR format is unavailable"),
+            Status::NuvioFormatUnavailable => w!("Video HDR format unknown"),
         };
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status);
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
@@ -1663,6 +1674,15 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
             Some(video),
             prefs.enabled,
         );
+        if super::player_setup::nuvio::available() {
+            item(
+                menu,
+                SWITCH_NUVIO,
+                "Built-in player HDR reader",
+                Some(video && prefs.nuvio_selected()),
+                video,
+            );
+        }
         item(
             menu,
             SWITCH_LABELS,
@@ -1793,7 +1813,11 @@ pub fn run(path: &Path) -> io::Result<()> {
         }
         return Ok(());
     }
-    super::player_setup::sync(path, prefs.enabled && !prefs.video_disabled);
+    super::player_setup::sync(
+        path,
+        prefs.enabled && !prefs.video_disabled,
+        prefs.use_nuvio(),
+    );
     let instance = unsafe { GetModuleHandleW(null()) };
     let registered = unsafe {
         RegisterClassW(&WNDCLASSW {
@@ -2029,6 +2053,12 @@ mod tests {
             assert!(until(&|| Preferences::load(&path).steam_hdr_disabled));
             command(SWITCH_STEAM);
             assert!(until(&|| !Preferences::load(&path).steam_hdr_disabled));
+            command(SWITCH_VIDEO);
+            assert!(until(&|| Preferences::load(&path).use_nuvio()));
+            command(SWITCH_NUVIO);
+            assert!(until(&|| !Preferences::load(&path).use_nuvio()));
+            command(SWITCH_VIDEO);
+            assert!(until(&|| Preferences::load(&path).video_disabled));
             command(FIRST_PAUSE);
             assert!(until(&|| status() == Some(Status::Paused)));
             command(PAUSE);

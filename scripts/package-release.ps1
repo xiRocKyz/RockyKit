@@ -42,8 +42,11 @@ close RockyKit and choose Restore HDR and Quit in the tray before replacing it.
 Use Ctrl+K to find a tool. Settings includes Check for updates.
 
 For automatic switching, turn on Auto HDR in System. The Steam catalog and
-video detection are enabled by default. Some players hide the video's format.
-See docs/system-hdr.md for supported playback signals.
+video detection are enabled by default. For compatible built-in players,
+Auto HDR sets a Windows user environment variable to load a bundled reader.
+Reopen the player once after changing it. If upgrading with Auto HDR already on,
+enable Built-in player HDR reader once. Turn it off before deleting RockyKit.
+See docs/system-hdr.md for supported players and removal instructions.
 
 The full package includes optional PDF and media components. To add these
 to the smaller package, run .\scripts\install-components.ps1 in PowerShell

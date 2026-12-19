@@ -19,7 +19,7 @@ fn summary(ui: &Workbench, status: Option<super::agent::Status>) {
         Some(Status::Active) => "HDR requested",
         Some(Status::Watching) => "Watching for HDR",
         Some(Status::Paused) => "Auto HDR paused",
-        Some(Status::NuvioFormatUnavailable) => "Nuvio · HDR format unknown",
+        Some(Status::NuvioFormatUnavailable) => "Video · HDR format unknown",
         Some(Status::Unsupported) => "HDR unavailable",
         Some(Status::Error) => "Check HDR settings",
         Some(Status::Off) => "Auto HDR off",
@@ -69,6 +69,9 @@ pub fn refresh(ui: &Workbench) {
             .collect::<Vec<_>>(),
     )));
     ui.set_hdr_video_enabled(!prefs.video_disabled);
+    ui.set_hdr_stream_reader(prefs.nuvio_selected());
+    #[cfg(windows)]
+    ui.set_hdr_stream_reader_note(super::player_setup::nuvio::note(&prefs).into());
     ui.set_hdr_fullscreen(prefs.fullscreen_video);
     ui.set_hdr_mode(prefs.mode.label().into());
     ui.set_hdr_shortcuts(prefs.shortcuts);
@@ -123,7 +126,9 @@ pub fn refresh(ui: &Workbench) {
                 "An HDR setting or display change needs attention. Use Refresh status to retry."
             }
             Some(Status::Off) => "Automatic HDR switching is off",
-            Some(Status::NuvioFormatUnavailable) => "Nuvio is playing without an HDR indicator",
+            Some(Status::NuvioFormatUnavailable) => {
+                "The player has not reported the video’s HDR format"
+            }
             None if prefs.enabled => "The background watcher is stopped",
             None => "Off",
         };
@@ -184,7 +189,7 @@ pub fn action(ui: &Workbench, action: &str, value: &str) {
     };
     let mut prefs = Preferences::load(&path);
     match action {
-        "hdr-toggle" if cfg!(windows) => prefs.enabled = !prefs.enabled,
+        "hdr-toggle" if cfg!(windows) => prefs.toggle_hdr(),
         "hdr-steam" if cfg!(windows) => prefs.steam_hdr_disabled = !prefs.steam_hdr_disabled,
         "hdr-steam-title" if cfg!(windows) => {
             let Ok(id) = value.parse::<u32>() else {
@@ -233,7 +238,8 @@ pub fn action(ui: &Workbench, action: &str, value: &str) {
                 .video_players
                 .retain(|player| !same_path(player, value));
         }
-        "hdr-video" if cfg!(windows) => prefs.video_disabled = !prefs.video_disabled,
+        "hdr-video" if cfg!(windows) => prefs.toggle_video(),
+        "hdr-stream-reader" if cfg!(windows) => prefs.toggle_nuvio(),
         "hdr-fullscreen" if cfg!(windows) => prefs.fullscreen_video = !prefs.fullscreen_video,
         "hdr-shortcuts" if cfg!(windows) => prefs.shortcuts = !prefs.shortcuts,
         #[cfg(windows)]

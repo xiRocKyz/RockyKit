@@ -155,3 +155,17 @@ The installed Windows 1.1.44 launcher played unlabelled HTTP fixtures in an isol
 A separate harness used the installed build's external player selection, command and playback monitor configuration with a temporary mpv installation. Consecutive streams with the same loopback URL and same forced media title produced the expected RockyKit status transitions for SDR, PQ, HLG and SDR. HDR was released at the end of each HDR clip. This verified the player handoff and watcher with controlled streams. A real provider, navigation through Nuvio's menus and watch progress sync were outside this test.
 
 The locked release passed all 58 default tests. The optional suite reported 73 passes with the real mpv tests enabled. The new loopback regression ran with label detection disabled and verified the two HDR requests, release after each and both SDR decisions. The regular tray watcher resumed afterward.
+
+## Built-in Nuvio player
+
+Nuvio Desktop 1.1.44 on Windows accepts a [libmpv path at startup](https://github.com/NuvioMedia/NuvioDesktop/blob/0.1.44-beta/composeApp/src/desktopMain/native/windows/player_bridge.cpp#L586-L614). An isolated test selected a 113 KiB Rust adapter through this option. Nuvio kept its own native bridge, player controls and bundled libmpv decoder. The adapter observed changes to decoded gamma and end-of-file, then published a single state on the existing player window. It did not open a playback control socket, request media or start a second player.
+
+Both direct file and loopback HTTP checks passed on the two-display test PC. For HTTP, Nuvio's smoke window played SDR, PQ, HLG and SDR from the same URL in consecutive launches. Media labels were disabled. The watcher verified the original display modes for both SDR samples, activation on the playback display for each HDR sample and restoration at end-of-file. No persistent environment setting was needed for these tests.
+
+### RockyKit 0.3.1
+
+The regular Windows x64 build embeds the reader. An explicit Auto HDR activation with video enabled selects it for compatible Nuvio launches through the user's `NUVIO_LIBMPV_PATH` setting. The **Built-in player HDR reader** switch in System and the tray allows an independent opt-out. All in-app labels and status messages use generic player wording. A previously enabled 0.3.0 profile keeps its decoder selection until a user enables the new option or re-enables automatic playback. Existing custom paths take priority.
+
+The release build passed 61 default tests and the desktop run reported 76 passes with the Nuvio fixture enabled. Other environment-gated tests may return early. The separate playback crate passed its transfer-classification test. The setup tests exercise staging, rollback and cleanup with a simulated setting. Physical tests use a temporary process environment and the same staged reader. Persistent Explorer propagation, streaming providers, in-app episode navigation and later Nuvio versions remain unverified.
+
+A second playback run checked format changes within each uninterrupted stream. FFmpeg remuxed seven seconds of SDR, seven seconds of PQ or HLG, then 21 seconds of SDR as a single MPEG transport stream. FFprobe confirmed both transfer functions in each fixture. On the original unlabelled HTTP path, Nuvio requested HDR in the middle section and released it before the end of each stream. The displays returned to their initial modes and the regular tray watcher resumed.

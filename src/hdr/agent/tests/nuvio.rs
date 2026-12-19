@@ -120,7 +120,7 @@ fn verify_clip(hdr: bool, original: &[(String, bool)]) -> bool {
     let signal = || {
         let hwnd = smoke_window();
         (!hwnd.is_null())
-            .then(|| format_signal(hwnd, Player::Nuvio, true).evidence(None))
+            .then(|| format_signal(hwnd, Player::Nuvio, false).transfer)
             .flatten()
     };
     if !until(Duration::from_secs(25), || signal() == Some(hdr)) {
@@ -179,7 +179,7 @@ fn verify_stock(hdr: bool, original: &[(String, bool)]) -> bool {
 }
 
 #[test]
-#[ignore = "requires an HDR display, installed Nuvio, its patched bridge and local test clips"]
+#[ignore = "requires an HDR display, installed Nuvio and test clips"]
 fn installed_nuvio_switches_and_restores_hdr() {
     let Some(executable) = env::var_os("ROCKYKIT_TEST_NUVIO_EXE") else {
         return;
@@ -190,6 +190,19 @@ fn installed_nuvio_switches_and_restores_hdr() {
     );
     let bridge = env::var_os("ROCKYKIT_TEST_NUVIO_DIR").expect("Nuvio bridge working directory");
     let stock = env::var_os("ROCKYKIT_TEST_STOCK_NUVIO").as_deref() == Some(OsStr::new("1"));
+    let folder = tempfile::tempdir().unwrap();
+    let profile = folder.path();
+    let backend = env::var_os("ROCKYKIT_TEST_NUVIO_BACKEND").map(|path| {
+        if path == "bundled" {
+            crate::hdr::player_setup::nuvio::test_backend(profile)
+        } else {
+            PathBuf::from(path)
+        }
+    });
+    let stream = backend.as_ref().map(|path| {
+        assert!(!stock && path.is_absolute() && path.is_file());
+        super::players::StreamFixture::new()
+    });
     let clips =
         PathBuf::from(env::var_os("ROCKYKIT_TEST_HDR_CLIPS").expect("HDR fixtures directory"));
     for clip in ["sdr.mkv", "pq.mkv", "hlg.mkv"] {
@@ -202,11 +215,10 @@ fn installed_nuvio_switches_and_restores_hdr() {
     let original = displays();
     assert!(!original.is_empty());
     println!("Original Windows display modes (HDR enabled): {original:?}");
-    let folder = tempfile::tempdir().unwrap();
-    let profile = folder.path();
     let path = profile.join("hdr-v1.json");
     Preferences {
         enabled: true,
+        video_labels_disabled: stream.is_some(),
         ..Default::default()
     }
     .save(&path)
@@ -215,7 +227,10 @@ fn installed_nuvio_switches_and_restores_hdr() {
     let outcome = std::panic::catch_unwind(|| {
         assert!(until(Duration::from_secs(5), || status()
             == Some(Status::Watching)));
-        for clip in ["sdr", "pq", "hlg"] {
+        for clip in ["sdr", "pq", "hlg"]
+            .into_iter()
+            .chain(stream.as_ref().map(|_| "sdr"))
+        {
             let mut source = clips.join(format!("{clip}.mkv"));
             if stock {
                 let release = match clip {
@@ -230,18 +245,26 @@ fn installed_nuvio_switches_and_restores_hdr() {
             let mut command = Command::new(&executable);
             if stock {
                 command.env_remove("NUVIO_LIBMPV_PATH");
+            } else if let Some(backend) = &backend {
+                command.env("NUVIO_LIBMPV_PATH", backend);
             }
+            let media = stream
+                .as_ref()
+                .map_or(source.as_os_str(), |s| OsStr::new(&s.url));
             let mut child = command
                 .current_dir(&bridge)
                 .env("APPDATA", profile.join("Roaming"))
                 .env("LOCALAPPDATA", profile.join("Local"))
                 .env("WEBVIEW2_USER_DATA_FOLDER", profile.join("WebView"))
-                .env("NUVIO_DESKTOP_SMOKE_PLAYER_URL", &source)
+                .env("NUVIO_DESKTOP_SMOKE_PLAYER_URL", media)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap();
             let result = std::panic::catch_unwind(|| {
+                if let Some(stream) = &stream {
+                    stream.serve(&source);
+                }
                 if stock {
                     verify_stock(clip != "sdr", &original)
                 } else {

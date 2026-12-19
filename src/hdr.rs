@@ -42,6 +42,8 @@ pub struct Preferences {
     pub video_labels_disabled: bool,
     pub video_players: Vec<String>,
     pub video_disabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nuvio_playback: Option<bool>,
     pub steam_hdr_disabled: bool,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub excluded_steam_ids: BTreeSet<u32>,
@@ -209,6 +211,37 @@ impl StreamingSite {
 }
 
 impl Preferences {
+    pub fn toggle_hdr(&mut self) {
+        self.enabled = !self.enabled;
+        self.enable_playback();
+    }
+
+    pub fn toggle_video(&mut self) {
+        self.video_disabled = !self.video_disabled;
+        self.enable_playback();
+    }
+
+    fn enable_playback(&mut self) {
+        // Existing enabled profiles need an explicit action before adding a backend.
+        if self.enabled && !self.video_disabled {
+            self.nuvio_playback.get_or_insert(true);
+        }
+    }
+
+    pub fn nuvio_selected(&self) -> bool {
+        self.nuvio_playback
+            .unwrap_or(!self.enabled || self.video_disabled)
+    }
+
+    pub fn toggle_nuvio(&mut self) {
+        self.nuvio_playback = Some(!self.nuvio_selected());
+    }
+
+    #[cfg(windows)]
+    pub fn use_nuvio(&self) -> bool {
+        self.enabled && !self.video_disabled && self.nuvio_playback == Some(true)
+    }
+
     pub fn path() -> Option<PathBuf> {
         crate::settings::Settings::path().map(|path| path.with_file_name("hdr-v1.json"))
     }
@@ -641,6 +674,29 @@ impl Ownership {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn nuvio_requires_an_explicit_enable_and_remembers_an_opt_out() {
+        let mut prefs: Preferences = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert!(!prefs.use_nuvio());
+        prefs.toggle_hdr();
+        assert!(!prefs.use_nuvio());
+        assert!(prefs.nuvio_selected());
+        prefs.toggle_hdr();
+        assert!(prefs.use_nuvio());
+        prefs.toggle_video();
+        assert!(!prefs.use_nuvio());
+        prefs.toggle_video();
+        assert!(prefs.use_nuvio());
+        prefs.toggle_nuvio();
+        prefs.toggle_hdr();
+        prefs.toggle_hdr();
+        assert!(!prefs.use_nuvio());
+        let mut fresh = Preferences::default();
+        fresh.toggle_hdr();
+        assert!(fresh.use_nuvio());
+    }
 
     #[test]
     fn playback_signals_override_filename_guesses() {

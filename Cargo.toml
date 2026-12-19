@@ -1,6 +1,6 @@
 [package]
 name = "rockykit"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 publish = false
 description = "Offline native desktop utility workbench"
@@ -53,6 +53,10 @@ windows-sys = { version = "0.61", features = [
 [build-dependencies]
 slint-build = "1.18"
 winresource = "0.1"
+
+# Fetch the playback crate's extra dependency before build.rs runs Cargo offline.
+[target.'cfg(all(windows, target_arch = "x86_64"))'.build-dependencies]
+libloading = "0.8.9"
 
 [features]
 default = ["software"]

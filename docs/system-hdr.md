@@ -26,7 +26,7 @@ With **HDR media labels** enabled, a supported player exposing an absolute fixed
 | --- | --- |
 | mpv and mpv.net | RockyKit places its script in the standard per-user scripts directories. The player loads it at startup and reports decoded PQ, HLG or SDR. A portable or custom directory can use explicit labels or the optional **Export mpv script…** action. |
 | Stremio Desktop for Windows 5.0.28 and compatible releases | RockyKit prepares a decoded-playback profile when Stremio has no custom mpv setting. Stremio loads it on the next normal launch. An existing custom configuration takes precedence and can load the exported script. Older Qt shells can use the optional source patch. |
-| Nuvio Desktop | The built-in player can provide a media label. RockyKit rechecks the visible player every 1.5 seconds during eligible playback to catch late labels and episode changes. If the format stays unknown, it leaves HDR unrequested. For decoded detection on unlabelled streams, see [Nuvio playback through mpv](#nuvio-playback-through-mpv). |
+| Nuvio Desktop | On Windows x64, Auto HDR can read the transfer function from the built-in player. Tested with 1.1.44. If a decoded signal is unavailable, RockyKit rechecks eligible playback labels every 1.5 seconds. Unknown formats leave HDR unrequested. See [built-in playback](#nuvio-built-in-playback). |
 | VLC, MPC-HC, MPC-BE, PotPlayer, Kodi, SMPlayer, Jellyfin Media Player, Plex, Windows Media Player, KMPlayer and GOM Player | **HDR media labels** is enabled by default. Recognizable labels in the player’s playback title can request HDR. **Add another player…** extends the same rule to an executable you select. Support depends on the player exposing an explicit label. |
 | Chromium and Firefox-family browsers | Install the Huedra browser extension to signal YouTube HDR. For Netflix, Disney+, Prime Video, HBO Max and Apple TV, optionally select the individual services in System. The extension can identify fullscreen playback on those sites. That fallback also applies to SDR titles. |
 
@@ -38,9 +38,19 @@ The display switch and video rendering are independent. A player’s renderer an
 
 **RTX Video HDR** permits fullscreen playback with active audio to request HDR on a supported player when the NVIDIA driver’s RTX Video HDR setting is on. The setting in RockyKit governs when the display can switch. Enable the driver setting through NVIDIA separately. Nuvio uses its own playback evidence rules.
 
-### Nuvio playback through mpv
+### Nuvio built-in playback
 
-The internal player can expose labels such as HDR10, HLG, Dolby Vision and `2160p.DV`. On Windows 1.1.44, unlabelled SDR, PQ and HLG test streams exposed the same filename. The [internal player](https://github.com/NuvioMedia/NuvioDesktop/blob/0.1.44-beta/composeApp/src/desktopMain/native/windows/player_bridge.cpp#L1842-L1848) disables normal mpv configuration, so the standard script cannot report the decoded format there.
+Turn on **System → Auto HDR** with the default **Video detection** and **Built-in player HDR reader** options. Start Nuvio from your usual shortcut. If it was already running, close it fully and reopen it once. Keep using Nuvio’s internal player. No extra player or download is needed. If Auto HDR was already on when upgrading, enable **Built-in player HDR reader** in System or the tray once. This preserves existing playback settings during upgrades.
+
+Nuvio 1.1.44 supports [selecting its libmpv backend at startup](https://github.com/NuvioMedia/NuvioDesktop/blob/0.1.44-beta/composeApp/src/desktopMain/native/windows/player_bridge.cpp#L586-L614). RockyKit extracts a small reader into `%LOCALAPPDATA%\RockyKit\Playback` and sets the [Windows user environment variable](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-settingchange) `NUVIO_LIBMPV_PATH` to that file. This changes which library Nuvio loads first on future launches for this Windows account. Nuvio’s installation, shortcuts, preferences and bundled decoder stay intact. RockyKit skips setup if it detects a custom selection. When Nuvio is first installed after Auto HDR is enabled, the first launch can prepare detection for the next launch.
+
+The reader uses the existing decoder and playback events. Only an HDR request or release reaches RockyKit through the playback window. No media URL, account information or history is required. Decoded PQ or HLG can trigger HDR even when every episode has the same title. SDR and playback end release the request. The player and display still control rendering. The test used Windows x64 Nuvio 1.1.44. Other versions and individual streaming providers may vary.
+
+**Removal.** Turn off **Built-in player HDR reader**, **Video detection** or **Auto HDR** before deleting the portable app. This removes RockyKit’s selection. Reopen Nuvio to unload the reader. A locked reader can remain until a later cleanup. Closing RockyKit alone preserves the selection. If you removed RockyKit first, open Windows **Edit environment variables for your account** and delete `NUVIO_LIBMPV_PATH` only if it still points to RockyKit’s reader. Reopen Nuvio from Explorer.
+
+Without the reader, Nuvio’s [built-in mpv configuration](https://github.com/NuvioMedia/NuvioDesktop/blob/0.1.44-beta/composeApp/src/desktopMain/native/windows/player_bridge.cpp#L1842-L1848) disables normal mpv scripts. RockyKit can still use explicit HDR labels or supported local file evidence. If all evidence is missing, it leaves the display alone.
+
+### Nuvio playback through mpv
 
 Nuvio Desktop 1.1.44 on Windows can automatically launch mpv when you select a compatible stream. You still choose episodes in Nuvio. The video and playback controls open in mpv. The stock Nuvio executable, native libraries and shortcut stay unchanged.
 
@@ -80,6 +90,15 @@ Remove-Item Env:ROCKYKIT_TEST_DISPLAY_SWITCH
 ```
 
 To repeat the installed Nuvio playback check, set `ROCKYKIT_TEST_DISPLAY_SWITCH=1` and `ROCKYKIT_TEST_NUVIO_EXE` to the installed executable. For a normal launch, set `ROCKYKIT_TEST_STOCK_NUVIO=1` and `ROCKYKIT_TEST_NUVIO_DIR` to Nuvio’s install directory. For the source bridge, set `ROCKYKIT_TEST_NUVIO_DIR` to the bridge working directory and `NUVIO_LIBMPV_PATH` to the matching runtime. Point `ROCKYKIT_TEST_HDR_CLIPS` to seven-second clips named `sdr.mkv`, `pq.mkv` and `hlg.mkv`. Run the command in the signed-in desktop. The test uses a temporary watcher and Nuvio profile to verify HDR activation and display restoration.
+
+For the isolated adapter test, close Nuvio and the regular tray watcher first. Use the same display, fixture and executable variables, set `ROCKYKIT_TEST_NUVIO_DIR` to Nuvio's install directory and leave `ROCKYKIT_TEST_STOCK_NUVIO` unset. Select the reader embedded by the regular Windows x64 build.
+
+```powershell
+.\scripts\cargo.ps1 test --locked --release --manifest-path extras/hdr/nuvio-mpv/Cargo.toml --target-dir target
+$env:ROCKYKIT_TEST_NUVIO_BACKEND = 'bundled'
+```
+
+Run the test below. In adapter mode it sets `NUVIO_LIBMPV_PATH` for the test children only. It disables label detection and serves SDR, PQ, HLG and SDR again from one loopback URL.
 
 ```powershell
 .\scripts\cargo.ps1 test --locked --release installed_nuvio_switches_and_restores_hdr '--' '--ignored' '--nocapture'

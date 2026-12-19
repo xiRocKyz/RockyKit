@@ -75,6 +75,8 @@ export component Workbench inherits Window {
     in property <bool> hdr-title-hints;
     in property <[HdrChoice]> hdr-extra-players;
     in property <bool> hdr-video-enabled;
+    in property <bool> hdr-stream-reader;
+    in property <string> hdr-stream-reader-note;
     in property <bool> hdr-watcher-running;
     in property <string> hdr-status;
     in property <[HdrChoice]> hdr-games;
@@ -256,6 +258,7 @@ export component Workbench inherits Window {
                         VerticalLayout {
                             padding:12px;spacing:7px;
                             Toggle {text:"Auto HDR";major:true;checked:root.hdr-enabled;enabled:root.hdr-available;activated=>{root.action("hdr-toggle","");}}
+                            if root.hdr-stream-reader-note != "": Label {text:root.hdr-stream-reader-note;wrap:word-wrap;color:Paint.muted;}
                             HorizontalLayout {
                                 spacing:9px;padding-left:8px;
                                 Label {text:root.hdr-status;wrap:word-wrap;color:Paint.muted;horizontal-stretch:1;}
@@ -273,6 +276,8 @@ export component Workbench inherits Window {
                     Technical {text:"DETECTION";color:Paint.accent;}
                     VerticalLayout {
                         Toggle {text:"Video detection";checked:root.hdr-video-enabled;enabled:root.hdr-available;activated=>{root.action("hdr-video","");}}
+                        if root.hdr-stream-reader-note != "": Rule {}
+                        if root.hdr-stream-reader-note != "": Toggle {text:"Built-in player HDR reader";checked:root.hdr-stream-reader;enabled:root.hdr-available && root.hdr-video-enabled;activated=>{root.action("hdr-stream-reader","");}}
                         Rule {}
                         Toggle {text:"Fullscreen video only";checked:root.hdr-fullscreen;enabled:root.hdr-available && root.hdr-video-enabled;activated=>{root.action("hdr-fullscreen","");}}
                     }

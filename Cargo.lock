@@ -4225,7 +4225,7 @@ dependencies = [
 
 [[package]]
 name = "rockykit"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "barcoders",
  "base64 0.22.1",
@@ -4239,6 +4239,7 @@ dependencies = [
  "i-slint-backend-testing",
  "ico",
  "image",
+ "libloading",
  "lopdf",
  "num-bigint",
  "qrcode",

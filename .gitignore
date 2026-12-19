@@ -1,5 +1,6 @@
 /.toolchain/
 /target/
+/extras/hdr/nuvio-mpv/target/
 /HANDOVER.md
 /AGENTS.md
 /docs/local/

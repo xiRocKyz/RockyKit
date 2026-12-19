@@ -41,3 +41,9 @@ Automatic Steam matching has an independent default-on switch and per-app exclus
 For Windows x64 packaging, build and test the locked MSVC release, then run `scripts/package-release.ps1` with PowerShell 7. It stages the small portable ZIP, the full ZIP with checksum-pinned components and SHA256SUMS.txt in a new directory under target. The optional Stremio regression test can reuse an existing RockyKit profile without replacing it.
 
 Nuvio 1.1.44 can launch external mpv automatically for compatible streams. See [setup and limitations](system-hdr.md#nuvio-playback-through-mpv). The unlabelled stream regression test uses the existing real-mpv test variables and a loopback-only server. It requires no network access to a streaming provider. Leave Nuvio's player selection under the user's control.
+
+## RockyKit 0.3.1
+
+Windows x64 builds embed the Rust playback reader from `extras/hdr/nuvio-mpv`. The System page and tray share Auto HDR, video and **Built-in player HDR reader** controls. Keep player-specific details in the documentation. Existing enabled profiles preserve their decoder selection until explicitly enabled. The watcher reconciles the user setting only for normal preferences. [Setup and removal](system-hdr.md#nuvio-built-in-playback)
+
+Use `ROCKYKIT_TEST_NUVIO_BACKEND=bundled` and leave `ROCKYKIT_TEST_STOCK_NUVIO` unset to run the isolated loopback fixture with the shipped reader. This sets the decoder path for the child processes only. The reader has its own locked test command. [Playback results](progress.md#built-in-nuvio-player)

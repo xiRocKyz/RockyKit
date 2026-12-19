@@ -104,20 +104,66 @@ fn normally_started_mpv_reads_the_automatic_script() {
     });
 }
 
+pub(super) struct StreamFixture {
+    listener: std::net::TcpListener,
+    pub url: String,
+}
+
+impl StreamFixture {
+    pub fn new() -> Self {
+        use std::net::TcpListener;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/episode.mkv", listener.local_addr().unwrap());
+        Self { listener, url }
+    }
+
+    pub fn serve(&self, path: &Path) {
+        use std::io::{Read, Write};
+        assert!(path.metadata().unwrap().len() <= 1 << 20);
+        let body = std::fs::read(path).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(18);
+        let mut stream = loop {
+            match self.listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "mpv did not request the stream");
+                    thread::sleep(Duration::from_millis(25));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        };
+        let timeout = Some(Duration::from_secs(3));
+        stream.set_read_timeout(timeout).unwrap();
+        stream.set_write_timeout(timeout).unwrap();
+        let mut request = [0; 8192];
+        let mut used = 0;
+        while !request[..used].windows(4).any(|w| w == b"\r\n\r\n") {
+            assert!(Instant::now() < deadline, "incomplete HTTP request");
+            let n = stream.read(&mut request[used..]).unwrap();
+            assert_ne!(n, 0, "missing or oversized request");
+            used += n;
+        }
+        assert!(request.starts_with(b"GET /episode.mkv HTTP/"));
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: video/x-matroska\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        stream.write_all(&body).unwrap();
+    }
+}
+
 #[test]
 #[ignore = "uses a loopback video stream, mpv and a physical HDR display"]
 fn unlabelled_streams_follow_the_decoder_across_episodes() {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-    };
     let Some(mpv) = env::var_os("ROCKYKIT_TEST_MPV_EXE") else {
         return;
     };
     let clips = PathBuf::from(env::var_os("ROCKYKIT_TEST_HDR_CLIPS").unwrap());
-    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let url = format!("http://{}/episode.mkv", listener.local_addr().unwrap());
+    let stream = StreamFixture::new();
     with_watcher(|prefs, root| {
         let roaming = root.join("Roaming");
         super::super::super::player_setup::sync_profiles(prefs, &roaming, true);
@@ -125,45 +171,13 @@ fn unlabelled_streams_follow_the_decoder_across_episodes() {
         // of the stream. Only the response bytes change between these playbacks.
         for clip in ["sdr", "pq", "hlg", "sdr"] {
             let path = clips.join(format!("{clip}.mkv"));
-            assert!(path.metadata().unwrap().len() <= 1 << 20);
-            let body = std::fs::read(path).unwrap();
             let mut player = Fixture::start(
                 Command::new(&mpv)
                     .env("MPV_HOME", roaming.join("mpv"))
                     .args(["--no-terminal", "--force-media-title=Episode", "--"])
-                    .arg(&url),
+                    .arg(&stream.url),
             );
-            let deadline = Instant::now() + Duration::from_secs(8);
-            let mut stream = loop {
-                match listener.accept() {
-                    Ok((stream, _)) => break stream,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        assert!(Instant::now() < deadline, "mpv did not request the stream");
-                        thread::sleep(Duration::from_millis(25));
-                    }
-                    Err(e) => panic!("{e}"),
-                }
-            };
-            let timeout = Some(Duration::from_secs(3));
-            stream.set_read_timeout(timeout).unwrap();
-            stream.set_write_timeout(timeout).unwrap();
-            let mut request = [0; 8192];
-            let mut used = 0;
-            while !request[..used].windows(4).any(|w| w == b"\r\n\r\n") {
-                assert!(Instant::now() < deadline, "incomplete HTTP request");
-                let n = stream.read(&mut request[used..]).unwrap();
-                assert_ne!(n, 0, "missing or oversized request");
-                used += n;
-            }
-            assert!(request.starts_with(b"GET /episode.mkv HTTP/"));
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: video/x-matroska\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            )
-            .unwrap();
-            stream.write_all(&body).unwrap();
-            drop(stream);
+            stream.serve(&path);
 
             let deadline = Instant::now() + Duration::from_secs(18);
             let mut active = false;
