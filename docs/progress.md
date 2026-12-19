@@ -147,3 +147,11 @@ The Steam switch and per-title overrides preserve manual entries and timings. Lo
 The Windows 0.3.0 release passed 58 default tests and a 72-test run with optional components. Hardware checks ran in separate passes for game timing with a test executable, mpv, Stremio 5.0.28 and the installed stock Nuvio launcher version 1.1.44. Nuvio switched for labelled PQ and HLG clips, left an SDR fixture alone and restored the original display modes. The [Windows player source](https://github.com/NuvioMedia/NuvioDesktop/blob/e0625970a7e5770780c90afb5daf435492607394/composeApp/src/desktopMain/native/windows/player_bridge.cpp) still reads the decoded transfer internally. These checks do not establish detection of unlabelled remote streams.
 
 Both ZIPs were extracted and compared with their source files. The full package passed PDF page selection, rendering, text extraction, font and image queries, video transcoding and stream inspection.
+
+## Unlabelled Nuvio streams
+
+The installed Windows 1.1.44 launcher played unlabelled HTTP fixtures in an isolated profile. Its embedded player exposed the same basename for SDR, PQ and HLG Matroska video. No URL or decoded transfer was visible, and it ignored the standard mpv profile script. The current Windows bridge sets `config=no`. A cache for reusing links is optional and describes past selections, so it cannot establish the current stream by itself.
+
+A separate harness used the installed build's external player selection, command and playback monitor configuration with a temporary mpv installation. Consecutive streams with the same loopback URL and same forced media title produced the expected RockyKit status transitions for SDR, PQ, HLG and SDR. HDR was released at the end of each HDR clip. This verified the player handoff and watcher with controlled streams. A real provider, navigation through Nuvio's menus and watch progress sync were outside this test.
+
+The locked release passed all 58 default tests. The optional suite reported 73 passes with the real mpv tests enabled. The new loopback regression ran with label detection disabled and verified the two HDR requests, release after each and both SDR decisions. The regular tray watcher resumed afterward.

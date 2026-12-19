@@ -26,7 +26,7 @@ With **HDR media labels** enabled, a supported player exposing an absolute fixed
 | --- | --- |
 | mpv and mpv.net | RockyKit places its script in the standard per-user scripts directories. The player loads it at startup and reports decoded PQ, HLG or SDR. A portable or custom directory can use explicit labels or the optional **Export mpv script…** action. |
 | Stremio Desktop for Windows 5.0.28 and compatible releases | RockyKit prepares a decoded-playback profile when Stremio has no custom mpv setting. Stremio loads it on the next normal launch. An existing custom configuration takes precedence and can load the exported script. Older Qt shells can use the optional source patch. |
-| Nuvio Desktop | RockyKit checks which embedded player is visible and reads its current media label. During eligible label-based playback it also rechecks every 1.5 seconds for late updates and episode changes. Explicit labels include HDR10, HLG, Dolby Vision, combined Dolby Vision and HDR tags, and `DV` after a resolution tag such as `2160p`. If an episode exposes no current HDR evidence, the watcher reports its format as unavailable and leaves HDR unrequested. Stock Nuvio 1.1.41 can report identical Windows output color spaces for SDR and HDR while the display is in SDR. The optional source bridge reports the decoded format. |
+| Nuvio Desktop | The built-in player can provide a media label. RockyKit rechecks the visible player every 1.5 seconds during eligible playback to catch late labels and episode changes. If the format stays unknown, it leaves HDR unrequested. For decoded detection on unlabelled streams, see [Nuvio playback through mpv](#nuvio-playback-through-mpv). |
 | VLC, MPC-HC, MPC-BE, PotPlayer, Kodi, SMPlayer, Jellyfin Media Player, Plex, Windows Media Player, KMPlayer and GOM Player | **HDR media labels** is enabled by default. Recognizable labels in the player’s playback title can request HDR. **Add another player…** extends the same rule to an executable you select. Support depends on the player exposing an explicit label. |
 | Chromium and Firefox-family browsers | Install the Huedra browser extension to signal YouTube HDR. For Netflix, Disney+, Prime Video, HBO Max and Apple TV, optionally select the individual services in System. The extension can identify fullscreen playback on those sites. That fallback also applies to SDR titles. |
 
@@ -37,6 +37,20 @@ RockyKit uses dedicated per-user files for the mpv and Stremio setup. Existing s
 The display switch and video rendering are independent. A player’s renderer and the monitor determine whether the source is presented as HDR after Windows changes mode. [mpv Windows configuration](https://mpv.io/manual/stable/#files-on-windows)
 
 **RTX Video HDR** permits fullscreen playback with active audio to request HDR on a supported player when the NVIDIA driver’s RTX Video HDR setting is on. The setting in RockyKit governs when the display can switch. Enable the driver setting through NVIDIA separately. Nuvio uses its own playback evidence rules.
+
+### Nuvio playback through mpv
+
+The internal player can expose labels such as HDR10, HLG, Dolby Vision and `2160p.DV`. On Windows 1.1.44, unlabelled SDR, PQ and HLG test streams exposed the same filename. The [internal player](https://github.com/NuvioMedia/NuvioDesktop/blob/0.1.44-beta/composeApp/src/desktopMain/native/windows/player_bridge.cpp#L1842-L1848) disables normal mpv configuration, so the standard script cannot report the decoded format there.
+
+Nuvio Desktop 1.1.44 on Windows can automatically launch mpv when you select a compatible stream. You still choose episodes in Nuvio. The video and playback controls open in mpv. The stock Nuvio executable, native libraries and shortcut stay unchanged.
+
+1. Install [mpv for Windows](https://mpv.io/installation/) with its standard user configuration. In RockyKit, enable **Auto HDR** and leave **Video detection** on.
+2. In Nuvio, open **Settings → Playback**. Set **External Player App** to **mpv** and **Player** to **External**. Enable subtitle forwarding there if needed.
+3. Start an episode normally. If **Fullscreen video only** is enabled, the display switches once mpv is fullscreen. Use `fullscreen=yes` in your mpv configuration if you want mpv to open fullscreen every time.
+
+RockyKit reads [mpv's decoded transfer function](https://mpv.io/manual/stable/#command-interface-video-params) for each video. PQ and HLG can switch the display even if the title and URL stay identical to an SDR episode. RockyKit receives the format signal without retrieving the stream, reading playback history or storing URLs. Nuvio can keep some sources in its internal player, including streams with special playback keys, media-server targets or unsupported headers. To return to built-in playback, choose **Player → Internal**.
+
+The Windows launcher version 1.1.44 corresponds to [Nuvio Desktop 0.1.44-beta](https://github.com/NuvioMedia/NuvioDesktop/releases/tag/0.1.44-beta). See [external player selection](https://github.com/NuvioMedia/NuvioDesktop/blob/0.1.44-beta/composeApp/src/commonMain/kotlin/com/nuvio/app/StreamDestination.kt#L698-L706) and [mpv launch options](https://github.com/NuvioMedia/NuvioDesktop/blob/0.1.44-beta/composeApp/src/desktopMain/kotlin/com/nuvio/app/features/player/ExternalPlayerPlatform.desktop.kt#L102-L162).
 
 ## HDR mods
 

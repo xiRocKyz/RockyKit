@@ -20,6 +20,7 @@ RockyKit also includes PDF text extraction for up to 64 selected pages in readin
 | Settings | Light, dark and system appearance, four accents, density and motion controls, manual Windows update check |
 | Steam selection | Default-on category switch in System and tray, plus installed-title exclusions by app ID |
 | Video evidence | Decoded signals, explicit labels and local track metadata when the player exposes a supported absolute path. Opaque streams remain unknown. |
+| Nuvio 1.1.44 | [Automatic external mpv playback](system-hdr.md#nuvio-playback-through-mpv) provides decoded evidence for compatible unlabelled streams. The internal player still needs an exposed signal. |
 | Windows distribution | Portable and full x64 ZIPs with SHA-256 checksums. Both include Auto HDR. The full ZIP includes the PDF and media executables. |
 
 The [System workspace](system-hdr.md) contains Windows features alongside the 89 Workbench tools.

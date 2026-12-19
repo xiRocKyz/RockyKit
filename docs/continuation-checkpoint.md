@@ -39,3 +39,5 @@ The native Ridgeline and Signal redesign replaces the featured carousel with qui
 Automatic Steam matching has an independent default-on switch and per-app exclusions. The video watcher adds embedded mpv recognition, more transfer labels and a bounded local header reader. Opaque stock Nuvio streams still require player evidence. No player patch or background update process is installed.
 
 For Windows x64 packaging, build and test the locked MSVC release, then run `scripts/package-release.ps1` with PowerShell 7. It stages the small portable ZIP, the full ZIP with checksum-pinned components and SHA256SUMS.txt in a new directory under target. The optional Stremio regression test can reuse an existing RockyKit profile without replacing it.
+
+Nuvio 1.1.44 can launch external mpv automatically for compatible streams. See [setup and limitations](system-hdr.md#nuvio-playback-through-mpv). The unlabelled stream regression test uses the existing real-mpv test variables and a loopback-only server. It requires no network access to a streaming provider. Leave Nuvio's player selection under the user's control.
