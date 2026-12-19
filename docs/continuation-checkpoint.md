@@ -47,3 +47,7 @@ Nuvio 1.1.44 can launch external mpv automatically for compatible streams. See [
 Windows x64 builds embed the Rust playback reader from `extras/hdr/nuvio-mpv`. The System page and tray share Auto HDR, video and **Built-in player HDR reader** controls. Keep player-specific details in the documentation. Existing enabled profiles preserve their decoder selection until explicitly enabled. The watcher reconciles the user setting only for normal preferences. [Setup and removal](system-hdr.md#nuvio-built-in-playback)
 
 Use `ROCKYKIT_TEST_NUVIO_BACKEND=bundled` and leave `ROCKYKIT_TEST_STOCK_NUVIO` unset to run the isolated loopback fixture with the shipped reader. This sets the decoder path for the child processes only. The reader has its own locked test command. [Playback results](progress.md#built-in-nuvio-player)
+
+## RockyKit 0.3.2
+
+Manual update checks use the latest public release’s SHA256SUMS.txt when the GitHub API returns 403 or 429. Keep the small ZIP first and the full ZIP second in this manifest. Both must carry the same stable version. Run the ignored `updates::tests::published_release` test with `ROCKYKIT_CHECK_RELEASE` set to the expected published version or to `1` to require at least the current build.

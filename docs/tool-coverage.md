@@ -14,10 +14,10 @@ RockyKit also includes PDF text extraction for up to 64 selected pages in readin
 
 ## System HDR coverage
 
-| Desktop feature | Coverage in 0.3.0 |
+| Desktop feature | Coverage in 0.3.2 |
 | --- | --- |
 | Tool navigation | 89 distinct tool icons, virtual lists, quick access, narrow and compact views, Ctrl+F filtering and Ctrl+K commands |
-| Settings | Light, dark and system appearance, four accents, density and motion controls, manual Windows update check |
+| Settings | Light, dark and system appearance, four accents, density and motion controls, manual Windows update check with a public release manifest fallback for GitHub API limits |
 | Steam selection | Default-on category switch in System and tray, plus installed-title exclusions by app ID |
 | Video evidence | Decoded signals, explicit labels and local track metadata when the player exposes a supported absolute path. Opaque streams remain unknown. |
 | Nuvio 1.1.44 | [Built-in player HDR reader](system-hdr.md#nuvio-built-in-playback) on Windows x64 uses a bundled reader selected through Nuvio’s startup option. Unlabelled HTTP SDR, PQ and HLG fixtures were checked with the original decoder. Custom decoder selections are preserved. |

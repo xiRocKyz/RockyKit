@@ -32,6 +32,23 @@ fn latest(body: &[u8]) -> Option<[u32; 3]> {
     version(release.tag_name)
 }
 
+// The public latest-release link also serves our small checksum manifest.
+// It identifies the stable packages even when a shared network runs out of
+// anonymous API requests. No address or executable comes from this input.
+fn manifest_version(body: &[u8]) -> Option<[u32; 3]> {
+    let mut lines = std::str::from_utf8(body).ok()?.lines();
+    let mut package = |suffix: &str| {
+        let (hash, name) = lines.next()?.split_once("  ")?;
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        version(name.strip_prefix("RockyKit-")?.strip_suffix(suffix)?)
+    };
+    let small = package("-windows-x64.zip")?;
+    let full = package("-windows-x64-full.zip")?;
+    (small == full && lines.next().is_none()).then_some(small)
+}
+
 fn fetch() -> Result<[u32; 3], &'static str> {
     let response = hdr_win::http::get(
         "api.github.com",
@@ -42,7 +59,16 @@ fn fetch() -> Result<[u32; 3], &'static str> {
     .map_err(|_| "Could not reach GitHub. Check your connection and try again.")?;
     match response.status {
         200 => latest(&response.body).ok_or("Could not read the latest release."),
-        403 | 429 => Err("GitHub is limiting requests. Try again later."),
+        403 | 429 => hdr_win::http::get(
+            "github.com",
+            "/xiRocKyz/RockyKit/releases/latest/download/SHA256SUMS.txt",
+            "RockyKit",
+            4096,
+        )
+        .ok()
+        .filter(|r| r.status == 200)
+        .and_then(|r| manifest_version(&r.body))
+        .ok_or("GitHub is limiting requests. Try again later."),
         404 => Err("No public release found."),
         _ => Err("GitHub could not check for updates. Try again later."),
     }
@@ -90,6 +116,25 @@ pub fn open(ui: &Workbench) {
 mod tests {
     use super::*;
     #[test]
+    fn public_manifest_requires_matching_stable_packages() {
+        let hash = "a".repeat(64);
+        let zip = format!("{hash}  RockyKit-0.3.2-windows-x64.zip\r\n");
+        let full = format!("{hash}  RockyKit-0.3.2-windows-x64-full.zip\r\n");
+        let valid = format!("{zip}{full}");
+        assert_eq!(manifest_version(valid.as_bytes()), Some([0, 3, 2]));
+        for invalid in [
+            zip,
+            valid.replacen("0.3.2", "0.3.1", 1),
+            valid.replace("0.3.2", "0.3.2-beta"),
+            valid.replace(&hash, "invalid"),
+            valid.replace("RockyKit-", "../RockyKit-"),
+            format!("{valid}extra"),
+        ] {
+            assert_eq!(manifest_version(invalid.as_bytes()), None);
+        }
+    }
+
+    #[test]
     fn numeric_stable_tags_only() {
         assert!(version("v0.10.0") > version("0.9.10"));
         assert!(version(VERSION).is_some());
@@ -117,8 +162,13 @@ mod tests {
     #[test]
     #[ignore = "manual GitHub release smoke test"]
     fn published_release() {
-        if std::env::var_os("ROCKYKIT_CHECK_RELEASE").is_some() {
-            assert!(fetch().unwrap() >= version(VERSION).unwrap());
+        if let Ok(expected) = std::env::var("ROCKYKIT_CHECK_RELEASE") {
+            let published = fetch().unwrap();
+            if expected == "1" {
+                assert!(published >= version(VERSION).unwrap());
+            } else {
+                assert_eq!(Some(published), version(&expected));
+            }
         }
     }
 }

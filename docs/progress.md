@@ -169,3 +169,9 @@ The regular Windows x64 build embeds the reader. An explicit Auto HDR activation
 The release build passed 61 default tests and the desktop run reported 76 passes with the Nuvio fixture enabled. Other environment-gated tests may return early. The separate playback crate passed its transfer-classification test. The setup tests exercise staging, rollback and cleanup with a simulated setting. Physical tests use a temporary process environment and the same staged reader. Persistent Explorer propagation, streaming providers, in-app episode navigation and later Nuvio versions remain unverified.
 
 A second playback run checked format changes within each uninterrupted stream. FFmpeg remuxed seven seconds of SDR, seven seconds of PQ or HLG, then 21 seconds of SDR as a single MPEG transport stream. FFprobe confirmed both transfer functions in each fixture. On the original unlabelled HTTP path, Nuvio requested HDR in the middle section and released it before the end of each stream. The displays returned to their initial modes and the regular tray watcher resumed.
+
+### RockyKit 0.3.2
+
+GitHub accepted the 0.3.1 release and verified both package hashes. The live update test encountered an exhausted anonymous API quota. The public latest-release checksum file remained available. Manual checks now handle 403 and 429 by reading at most 4 KiB from that fixed address. The two package names must agree on a numeric stable version. The fallback rejects malformed manifests and never opens a URL supplied by a response. Update checks still require a click and never download a package.
+
+The release build passed 62 default tests. The optional run reported 77 passes with the live update check enabled for the published 0.3.1 release while the API quota was exhausted. The earlier physical playback run covered the same reader and HDR code. Both archive sizes and checksums were checked against the staged files.
