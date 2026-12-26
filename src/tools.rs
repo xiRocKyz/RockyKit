@@ -5,170 +5,140 @@ use base64::{
 use num_bigint::BigInt;
 use serde_json::value::RawValue;
 
-// System actions are searchable without creating Workbench drafts or tabs.
-pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
+// One registry drives navigation, menu filtering and global search.
+pub type Action = (&'static str, &'static str, &'static str);
+pub const UTILITY_GROUPS: &[(&str, &[Action])] = &[
     (
-        "util-record",
-        "Screen Recorder",
-        "desktop capture system audio microphone",
+        "Storage & apps",
+        &[
+            (
+                "util-storage",
+                "Storage Analyzer",
+                "system disk usage analyse space largest files folders categories",
+            ),
+            (
+                "util-duplicates",
+                "Duplicate Finder",
+                "system duplicate files matching copies size sha256 preview recycle",
+            ),
+            (
+                "util-similar",
+                "Media Duplicate Detection",
+                "photos video audio perceptual similar copies fingerprint",
+            ),
+            (
+                "util-locks",
+                "File Locksmith",
+                "system locked file windows process file in use delete",
+            ),
+            (
+                "util-startup",
+                "Startup Manager",
+                "system windows startup apps login disable restore sign in",
+            ),
+            (
+                "util-apps",
+                "Uninstaller",
+                "system applications remove installed software leftovers",
+            ),
+        ],
     ),
     (
-        "util-similar",
-        "Media Duplicate Detection",
-        "photos video audio perceptual similar copies fingerprint",
+        "Desktop",
+        &[
+            (
+                "util-clipboard",
+                "Clipboard Manager",
+                "history copy pin paste plain text",
+            ),
+            ("util-pin", "Always on Top", "pin foreground window hotkey"),
+            (
+                "util-layouts",
+                "Window Layouts",
+                "snap zones workspace restore positions windows",
+            ),
+            (
+                "util-color",
+                "Screen Colour Picker",
+                "system color pixel hex rgb eyedropper",
+            ),
+            (
+                "util-ocr",
+                "Text Extractor",
+                "system ocr screen capture text recognition",
+            ),
+            (
+                "util-record",
+                "Screen Recorder",
+                "desktop capture system audio microphone",
+            ),
+        ],
     ),
     (
-        "util-compress",
-        "Video Compressor",
-        "target size bitrate reduce megabytes mp4",
-    ),
-    (
-        "util-convert",
-        "Video Converter",
-        "gpu hardware acceleration nvenc qsv amf h264 h265 vp9 webm mkv mp4",
-    ),
-    (
-        "util-crop",
-        "Video Cropper and Resizer",
-        "trim scale resolution rectangle aspect ratio",
-    ),
-    (
-        "util-sync",
-        "Subtitle Synchronization",
-        "timing delay offset drift captions reference video frame srt vtt",
-    ),
-    (
-        "util-tonemap",
-        "HDR to SDR",
-        "tone mapping convert pq hlg bt709 hable",
-    ),
-    (
-        "util-animate",
-        "Animated WebP and GIF Optimizer",
-        "resize palette frames per second animation gif compression",
-    ),
-    (
-        "util-denoise",
-        "Audio Noise Reduction",
-        "background hiss remove audio voice speech cleanup",
-    ),
-    (
-        "util-clipboard",
-        "Clipboard Manager",
-        "history copy pin paste plain text",
-    ),
-    ("util-pin", "Always on Top", "pin foreground window hotkey"),
-    (
-        "util-preview",
-        "Quick Preview",
-        "explorer file image text hex viewer pdf audio video waveform",
-    ),
-    (
-        "util-layouts",
-        "Window Layouts",
-        "snap zones workspace restore positions windows",
-    ),
-    (
-        "util-hash",
-        "File Checksum",
-        "file sha256 sha512 digest verify integrity",
-    ),
-    (
-        "util-compare",
-        "Folder Comparison",
-        "files directories diff compare identical",
-    ),
-    (
-        "util-bulk",
-        "Bulk Image Processing",
-        "images folder recursive batch resize compress watermark convert jpg png webp",
-    ),
-    (
-        "util-startup",
-        "Startup Manager",
-        "system windows startup apps login disable restore sign in",
-    ),
-    (
-        "util-info",
-        "System Information",
-        "system hardware CPU memory GPU disk thermal temperature battery health",
-    ),
-    (
-        "util-apps",
-        "Uninstaller",
-        "system applications remove installed software leftovers",
-    ),
-    (
-        "util-rules",
-        "Automation",
-        "system automatic foreground application rules switch display audio mouse always on top keep awake movie battery storage headphones disconnect",
-    ),
-    (
-        "util-color",
-        "Screen Colour Picker",
-        "system color pixel hex rgb eyedropper",
-    ),
-    (
-        "util-ocr",
-        "Text Extractor",
-        "system OCR screen capture text recognition",
-    ),
-    (
-        "util-locks",
-        "File Locksmith",
-        "system locked file windows process file in use delete",
-    ),
-    (
-        "util-rename",
-        "Batch Rename",
-        "system change names files numbering replace pattern",
-    ),
-    (
-        "util-awake",
-        "Keep Awake",
-        "system power sleep screen timer prevent standby",
-    ),
-    (
-        "util-schedule",
-        "Scheduled Actions",
-        "shutdown restart lock sleep timer delay launch application",
-    ),
-    (
-        "util-audio",
-        "Audio Switcher",
-        "system audio devices output microphone speakers default cycle shortcuts hotkeys",
-    ),
-    (
-        "util-display",
-        "Display Profiles",
-        "system monitor layout resolution frequency refresh rate hdr orientation",
-    ),
-    (
-        "util-storage",
-        "Storage Analyzer",
-        "system disk usage analyse space largest files folders categories",
-    ),
-    (
-        "util-duplicates",
-        "Duplicate Finder",
-        "system duplicate files matching copies size sha256 preview recycle",
-    ),
-    (
-        "system",
-        "System · Auto HDR",
-        "automatic hdr switching displays playback video steam",
-    ),
-    (
-        "sys-game",
-        "System · Game Mode",
-        "block keys keyboard mouse buttons shortcuts games profiles",
-    ),
-    (
-        "sys-cleanup",
-        "System · Cleanup",
-        "clean up disk drive space temporary files caches recycle bin",
+        "Devices & power",
+        &[
+            (
+                "util-info",
+                "System Information",
+                "system hardware cpu memory gpu disk thermal temperature battery health",
+            ),
+            (
+                "util-audio",
+                "Audio Switcher",
+                "system audio devices output microphone speakers default cycle shortcuts hotkeys",
+            ),
+            (
+                "util-display",
+                "Display Profiles",
+                "system monitor layout resolution frequency refresh rate hdr orientation",
+            ),
+            (
+                "util-awake",
+                "Keep Awake",
+                "system power sleep screen timer prevent standby",
+            ),
+            (
+                "util-schedule",
+                "Scheduled Actions",
+                "shutdown restart lock sleep timer delay launch application",
+            ),
+            (
+                "util-rules",
+                "Automation",
+                "system automatic foreground application rules switch display audio mouse always on top keep awake movie battery storage headphones disconnect",
+            ),
+        ],
     ),
 ];
+pub fn system_actions() -> impl Iterator<Item = &'static Action> {
+    const PAGES: &[Action] = &[
+        (
+            "system",
+            "System · Auto HDR",
+            "automatic hdr switching displays playback video steam",
+        ),
+        (
+            "sys-game",
+            "System · Game Mode",
+            "block keys keyboard mouse buttons shortcuts games profiles",
+        ),
+        (
+            "sys-cleanup",
+            "System · Cleanup",
+            "clean up disk drive space temporary files caches recycle bin",
+        ),
+        (
+            "sys-utilities",
+            "System · Utilities",
+            "tools menu desktop storage power devices",
+        ),
+    ];
+    PAGES.iter().chain(
+        UTILITY_GROUPS
+            .iter()
+            .flat_map(|(_, entries)| entries.iter()),
+    )
+}
 
 pub struct Tool {
     pub id: &'static str,
@@ -1095,6 +1065,138 @@ pub const TOOLS: &[Tool] = &[
         group: "Files",
         description: "List names, file sizes and compressed sizes in a ZIP without extracting its contents.",
         keywords: "archive browser list inspect zip contents directory file metadata compression",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-compress",
+        name: "Video Compressor",
+        group: "Media",
+        description: "Estimate a video bitrate from the duration and target size. MP4 output size varies with the content.",
+        keywords: "target size bitrate reduce megabytes mp4",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-convert",
+        name: "Video Converter",
+        group: "Media",
+        description: "Choose a format and encoder. Hardware choices require a compatible GPU and driver.",
+        keywords: "gpu hardware acceleration nvenc qsv amf h264 h265 vp9 webm mkv mp4",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-crop",
+        name: "Video Cropper and Resizer",
+        group: "Media",
+        description: "Crop in pixels from the upper left, then resize proportionally. Leave either field blank to skip it. Use even dimensions.",
+        keywords: "trim scale resolution rectangle aspect ratio",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-sync",
+        name: "Subtitle Synchronization",
+        group: "Media",
+        description: "Preview cue times before and after adjustments. Negative values move subtitles earlier. Scale applies before the offset.",
+        keywords: "timing delay offset drift captions reference video frame srt vtt",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-tonemap",
+        name: "HDR to SDR",
+        group: "Media",
+        description: "Map tagged HDR video to standard BT.709 MP4. Choose a tone curve for the highlights.",
+        keywords: "tone mapping convert pq hlg bt709 hable",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-animate",
+        name: "Animated WebP and GIF Optimizer",
+        group: "Images",
+        description: "Reduce frame rate and width for looping WebP or GIF output. Processes the first two minutes.",
+        keywords: "resize palette frames per second animation gif compression",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-denoise",
+        name: "Audio Noise Reduction",
+        group: "Media",
+        description: "Reduce steady noise on the first audio track. Higher settings can affect speech.",
+        keywords: "background hiss remove audio voice speech cleanup",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-bulk",
+        name: "Bulk Image Processing",
+        group: "Images",
+        description: "Export a folder tree or up to 250 selected images, one at a time. Optional image watermark in the lower right. Existing files stay intact.",
+        keywords: "images folder recursive batch resize compress watermark convert jpg png webp",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-preview",
+        name: "Quick Preview",
+        group: "Files",
+        description: "Choose a file or enable Ctrl+Alt+Space for one selected file in Explorer. Preview images or text, plus PDF, video and audio with optional components.",
+        keywords: "explorer file image text hex viewer pdf audio video waveform",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-rename",
+        name: "Batch Rename",
+        group: "Files",
+        description: "Preview changes as you type. Use {name} for the original stem and {n} for a sequence. Find and replace applies to the stem. Extensions are preserved.",
+        keywords: "change names files numbering replace pattern",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-hash",
+        name: "File Checksum",
+        group: "Files",
+        description: "Calculate a checksum or compare it with the expected hexadecimal digest.",
+        keywords: "file sha256 sha512 digest verify integrity",
+        modes: &[],
+        initial: "",
+        second: "",
+    },
+    #[cfg(windows)]
+    Tool {
+        id: "util-compare",
+        name: "Folder Comparison",
+        group: "Files",
+        description: "Compare relative paths and sizes, then hash equal-sized files. Links and offline placeholders are skipped.",
+        keywords: "files directories diff compare identical",
         modes: &[],
         initial: "",
         second: "",

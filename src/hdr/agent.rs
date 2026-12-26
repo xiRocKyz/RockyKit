@@ -104,6 +104,7 @@ const AUDIO_MENU: u32 = 27;
 const SWITCH_AUDIO_KEYS: u32 = 28;
 const CYCLE_OUTPUT: u32 = 29;
 const CYCLE_MIC: u32 = 30;
+const OPEN_UTILITIES: u32 = 31;
 const FIRST_SITE: u32 = 32;
 const FIRST_MODE: u32 = 48;
 const FIRST_PAUSE: u32 = 56;
@@ -1701,9 +1702,14 @@ impl Agent {
     fn command(&mut self, command: u32) {
         match command {
             AUDIO_MENU => crate::utility::audio::popup(self.hwnd),
-            OPEN_SYSTEM => {
+            OPEN_SYSTEM | OPEN_UTILITIES => {
                 if let Ok(exe) = std::env::current_exe() {
-                    let _ = Command::new(exe).arg("--system").spawn();
+                    let page = if command == OPEN_UTILITIES {
+                        "--utilities"
+                    } else {
+                        "--system"
+                    };
+                    let _ = Command::new(exe).arg(page).spawn();
                 }
             }
             PAUSE if self.prefs.enabled => self.set_pause(!self.paused, None),
@@ -2006,6 +2012,7 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
             OPEN_SYSTEM as usize,
             w!("Open RockyKit System"),
         );
+        item(menu, OPEN_UTILITIES, "Open Utilities", None, true);
         let status = match agent.status {
             Status::Active if agent.prelaunching => w!("HDR active for a game launched with HDR"),
             Status::Active if agent.prefs.mode != Mode::Automatic => w!("Always HDR is active"),

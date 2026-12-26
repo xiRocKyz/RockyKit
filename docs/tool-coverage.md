@@ -28,7 +28,16 @@ RockyKit also includes PDF text extraction for up to 64 selected pages in readin
 | Nuvio 1.1.44 | [Built-in player HDR reader](system-hdr.md#nuvio-built-in-playback) on Windows x64 uses a bundled reader selected through Nuvio’s startup option. Unlabelled HTTP SDR, PQ and HLG fixtures were checked with the original decoder. Custom decoder selections are preserved. |
 | Windows distribution | Portable and full x64 ZIPs with SHA-256 checksums. Both include Auto HDR. The full ZIP includes the PDF and media executables. |
 
-The [System workspace](system-tools.md) contains Windows features alongside the 89 Workbench tools.
+The [System workspace](system-tools.md) contains 18 utilities alongside the 101 Windows Workbench tools.
+
+| Location | File and system workflows |
+| --- | --- |
+| Workbench · Media | Video compression, conversion, cropping and resizing, subtitle synchronization, HDR to SDR and audio noise reduction |
+| Workbench · Images | Animated GIF and WebP optimization and bulk image processing |
+| Workbench · Files | Quick Preview, File Checksum, Folder Comparison and Batch Rename |
+| Utilities · Storage & apps | Storage Analyzer, Duplicate Finder, Media Duplicate Detection, File Locksmith, Startup Manager and Uninstaller |
+| Utilities · Desktop | Clipboard Manager, Always on Top, Window Layouts, Screen Colour Picker, Text Extractor and Screen Recorder |
+| Utilities · Devices & power | System Information, Audio Switcher, Display Profiles, Keep Awake, Scheduled Actions and Automation |
 
 | Huedra feature | RockyKit coverage |
 | --- | --- |
@@ -308,3 +317,7 @@ The [System guide](system-tools.md) covers 30 utilities across Windows managemen
 ### Verification of the complete tool list
 
 Cargo formatting and the locked local build passed. The Windows suite ran serially with optional components and reported 124 passed, including navigation through all 30 utilities at 740 × 560, changing duplicate files, hardware queries and synthetic audio and video. No real clipboard data, microphone, desktop recording, uninstaller, recycle operation or live game input was used to test the new tools. Real device changes, controller bindings and per-game restoration still need a hardware session. The existing tray watcher can be restarted after playback.
+
+### Workbench file tools and Utilities navigation
+
+On Windows, 12 file tools moved into Workbench under Media, Images and Files. All 101 Workbench tools support search, pins, recent tools and tabs. The moved tools accept appropriate local drops and release previews when you leave. Open System’s 18 utilities with Ctrl+U, the Utilities tab or the tray shortcut. The three groups fit at 740 × 560. Ctrl+F filters by name, category or keyword. Enter opens the first result. Tests cover keyboard access, every route, closing and reopening media drafts, and excluding input names from saved settings. The v1 preferences remain compatible. Release is on hold.

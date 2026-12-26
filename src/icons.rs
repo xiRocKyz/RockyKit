@@ -145,6 +145,18 @@ fn outline(key: &str) -> Option<&'static str> {
         "table-data" => "M2 4h20v16H2zM2 9h20M2 15h20M9 4v16M16 4v16",
         "zip-create" => "M3 3h18v5H3zM5 8v13h14V8M9 14h6m-3-3v6",
         "zip-list" => "M3 3h18v5H3zM5 8v13h14V8M9 12h6m-6 5h6",
+        "util-compress" => "M2 5h20v14H2zM4 12h6l-3-3m3 3-3 3M20 12h-6l3-3m-3 3 3 3",
+        "util-convert" => "M3 8h17l-4-4m4 4-4 4M21 16H4l4-4m-4 4 4 4",
+        "util-crop" => "M6 2v16h16M2 6h16v16M9 15l6-6m-5 0h5v5",
+        "util-sync" => "M2 4h15v10H2zM5 11h3m2 0h4M20 12a5 5 0 1 1-7 6m4-5v4l2 1",
+        "util-tonemap" => "M2 5h20v14H2zM12 8a4 4 0 1 0 0 8zM15 9l2-1m-1 4h3m-4 3 2 1",
+        "util-animate" => "M2 3h16v13H2zM6 20h16V7M8 7l5 3-5 3z",
+        "util-denoise" => "M2 10v4m4-8v12m4-15v18m4-14v10m4-8v6m4-4v2",
+        "util-bulk" => "M2 7v15h15M6 2h16v16H6zM6 15l5-6 6 6 3-3 2 2M16 6h2",
+        "util-preview" => "M2 12Q12-3 22 12 12 27 2 12zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+        "util-rename" => "M2 6h20v12H2zM6 14l2-5 2 5m-3-2h2M13 3h6m-3 0v18m-3 0h6",
+        "util-hash" => "M4 8h16M3 15h10M10 3 7 21M17 3l-2 9m-2 5 3 3 6-7",
+        "util-compare" => "M2 5h4l2 3h2v11H2zM14 5h4l2 3h2v11h-8zM5 12h2m10 0h2",
         _ => return None,
     })
 }

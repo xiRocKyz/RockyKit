@@ -23,7 +23,7 @@ pub(crate) fn confirm(title: &str, text: &str) -> bool {
         .show()
         == rfd::MessageDialogResult::Yes
 }
-use crate::{UtilityRow, Workbench, tools::SYSTEM_ACTIONS};
+use crate::{UtilityRow, Workbench, tools};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{
     path::{Path, PathBuf},
@@ -83,6 +83,19 @@ impl Report {
     }
 }
 
+// Only keep small selections and form fields between tabs. Jobs, rendered previews,
+// parsed subtitles and result lists belong exclusively to the visible page.
+pub(crate) struct FileDraft {
+    text: SharedString,
+    find: SharedString,
+    replace: SharedString,
+    format: i32,
+    source: Option<PathBuf>,
+    reference: Option<PathBuf>,
+    watermark: Option<PathBuf>,
+    paths: Vec<PathBuf>,
+}
+
 #[derive(Default)]
 pub struct Session {
     review: applications::Review,
@@ -127,6 +140,171 @@ impl Drop for Session {
     }
 }
 impl Session {
+    pub(crate) fn take_draft(&mut self, ui: &Workbench) -> FileDraft {
+        let field = |value: SharedString| {
+            if value.len() <= 4096 {
+                value
+            } else {
+                SharedString::default()
+            }
+        };
+        FileDraft {
+            text: field(ui.get_util_text()),
+            find: field(ui.get_util_find()),
+            replace: field(ui.get_util_replace()),
+            format: ui.get_util_format(),
+            source: self.source.take(),
+            reference: self.reference.take(),
+            watermark: self.watermark.take(),
+            paths: self.batch.take_paths(),
+        }
+    }
+    pub(crate) fn restore_draft(&mut self, ui: &Workbench, draft: FileDraft) {
+        ui.set_util_text(draft.text);
+        ui.set_util_find(draft.find);
+        ui.set_util_replace(draft.replace);
+        ui.set_util_format(draft.format);
+        if let Some(path) = draft.reference {
+            ui.set_reference_name(
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .as_ref()
+                    .into(),
+            );
+            self.reference = Some(path);
+        }
+        if let Some(path) = draft.watermark {
+            ui.set_util_path(path.to_string_lossy().as_ref().into());
+            self.watermark = Some(path);
+        }
+        if !draft.paths.is_empty() {
+            self.batch.select(ui, draft.paths);
+        }
+        if let Some(source) = draft.source {
+            self.select_media(ui, source);
+        }
+    }
+
+    pub(crate) fn drop_files(&mut self, ui: &Workbench, mut paths: Vec<PathBuf>) {
+        use crate::exports::FileKind;
+        let id = ui.get_util_id();
+        let count = paths.len();
+        if ui.get_util_busy() {
+            ui.set_notice("Finish or cancel the current job before dropping files.".into());
+            return;
+        }
+        if count == 0 || count > crate::exports::MAX_INPUTS {
+            ui.set_notice("Drop up to 64 items at once.".into());
+            return;
+        }
+        ui.set_notice("".into());
+        if id == "util-compare" {
+            if count != 2 || !paths.iter().all(|p| p.is_dir()) {
+                ui.set_notice("Drop two folders to compare.".into());
+                return;
+            }
+            let right = paths.pop().unwrap();
+            let left = paths.pop().unwrap();
+            return self.compare(ui, left, right);
+        }
+        if !paths.iter().all(|p| p.is_file()) {
+            ui.set_notice("Choose files for this tool.".into());
+            return;
+        }
+        match id.as_str() {
+            "util-rename" => return self.batch.select(ui, paths),
+            "util-bulk"
+                if paths
+                    .iter()
+                    .all(|p| FileKind::of(p) == Some(FileKind::Image)) =>
+            {
+                let format = ["JPG", "PNG", "WebP"]
+                    .get(ui.get_util_format() as usize)
+                    .copied()
+                    .unwrap_or("JPG");
+                return self.bulk(ui, format, Some(paths), false);
+            }
+            "util-bulk" => {
+                ui.set_notice("Drop supported images.".into());
+                return;
+            }
+            _ if count != 1 => {
+                ui.set_notice("Drop one file at a time.".into());
+                return;
+            }
+            _ => {}
+        }
+        let path = paths.pop().unwrap();
+        let kind = FileKind::of(&path);
+        let valid = match id.as_str() {
+            "util-preview" => return self.quick(ui, path),
+            "util-hash" => return self.hash(ui, path, ui.get_util_format() == 1),
+            "util-animate" => path.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("gif") || ext.eq_ignore_ascii_case("webp")
+            }),
+            "util-denoise" => matches!(kind, Some(FileKind::Audio | FileKind::Video)),
+            "util-sync" => kind == Some(FileKind::Subtitle),
+            _ => kind == Some(FileKind::Video),
+        };
+        if valid {
+            self.select_media(ui, path)
+        } else {
+            ui.set_notice("This file type is unsupported by the current tool.".into())
+        }
+    }
+
+    fn hash(&mut self, ui: &Workbench, path: PathBuf, long: bool) {
+        let expected = ui.get_util_text().to_string();
+        self.worker(ui, move |stop| data::checksum(&path, &expected, long, stop));
+    }
+    fn compare(&mut self, ui: &Workbench, left: PathBuf, right: PathBuf) {
+        ui.set_util_path(format!("{} ↔ {}", left.display(), right.display()).into());
+        self.worker(ui, move |stop| data::compare(&left, &right, stop));
+    }
+    fn bulk(&mut self, ui: &Workbench, value: &str, dropped: Option<Vec<PathBuf>>, folder: bool) {
+        let edge = ui.get_util_text().trim().parse().unwrap_or(u32::MAX);
+        let quality = ui.get_util_find().trim().parse().unwrap_or(0);
+        if edge > 8192 || !(1..=100).contains(&quality) {
+            ui.set_util_status("Use 0–8192 for the maximum edge and 1–100 for quality.".into());
+            return;
+        }
+        let (files, source) = if let Some(files) = dropped {
+            (files, None)
+        } else if folder {
+            let Some(dir) = rfd::FileDialog::new()
+                .set_title("Choose the source folder")
+                .pick_folder()
+            else {
+                return;
+            };
+            (Vec::new(), Some(dir))
+        } else {
+            let Some(files) = rfd::FileDialog::new()
+                .add_filter("Images", crate::exports::FileKind::Image.extensions())
+                .pick_files()
+            else {
+                return;
+            };
+            (files, None)
+        };
+        let Some(destination) = rfd::FileDialog::new()
+            .set_title("Save new images in")
+            .pick_folder()
+        else {
+            return;
+        };
+        let job = data::Batch {
+            source,
+            files,
+            destination,
+            logo: self.watermark.clone(),
+            edge,
+            quality,
+            format: value.to_lowercase(),
+        };
+        self.worker(ui, move |stop| job.run(stop));
+    }
     fn cancel(&mut self) {
         if let Some(stop) = self.stop.take() {
             stop.store(true, Ordering::Release)
@@ -144,32 +322,27 @@ impl Session {
         ui.set_util_text("".into());
         ui.set_util_image(Default::default());
         ui.set_reference_name("".into());
-        ui.set_util_choice("".into());
+        ui.set_util_id("".into());
+        ui.set_util_name("".into());
+        ui.set_util_hint("".into());
+        ui.set_util_format(0);
         ui.set_util_find("".into());
         ui.set_util_replace("".into());
         ui.set_util_rows(ModelRc::default());
         ui.set_rule_choices(ModelRc::default());
         ui.set_rule_names(ModelRc::default());
-        ui.set_util_choices(ModelRc::default());
         ui.set_util_path("".into());
         ui.set_util_status("".into());
     }
     pub fn open(&mut self, ui: &Workbench, id: &str) {
-        let mut choices = SYSTEM_ACTIONS
-            .iter()
-            .filter(|a| a.0.starts_with("util-"))
-            .map(|a| SharedString::from(a.1))
-            .collect::<Vec<_>>();
-        choices.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-        let Some(entry) = SYSTEM_ACTIONS.iter().find(|a| a.0 == id) else {
+        let file_tool = tools::TOOLS.iter().find(|t| t.id == id);
+        let Some(name) = file_tool
+            .map(|t| t.name)
+            .or_else(|| tools::system_actions().find(|a| a.0 == id).map(|a| a.1))
+        else {
             return;
         };
-        let Some(index) = choices.iter().position(|s| s == entry.1) else {
-            return;
-        };
-        ui.set_util_choice(choices[index].clone());
-        ui.set_util_choices(ModelRc::new(VecModel::from(choices)));
-        ui.set_util_index(index as i32);
+        ui.set_util_name(name.into());
         ui.set_util_id(id.into());
         let defaults = match id {
             "util-animate" => ("480", "15"),
@@ -189,23 +362,12 @@ impl Session {
         if id == "util-rename" {
             ui.set_util_text("{n} - {name}".into())
         }
-        ui.set_util_hint(match id {
+        ui.set_util_hint(if let Some(tool) = file_tool {tool.description} else { match id {
             "util-record"=>"Record the entire desktop to MP4 for up to 30 minutes. Stop and save before leaving this tool. Leaving discards the recording.",
             "util-similar"=>"Compare images, video or audio samples locally. Review likely matches in Explorer. Nothing is deleted.",
-            "util-compress"=>"Estimate a video bitrate from the duration and target size. MP4 output size varies with the content.",
-            "util-convert"=>"Choose a format and encoder. Hardware choices require a compatible GPU and driver.",
-            "util-crop"=>"Crop in pixels from the upper left, then resize proportionally. Leave either field blank to skip it. Use even dimensions.",
-            "util-sync"=>"Preview cue times before and after adjustments. Negative values move subtitles earlier. Scale applies before the offset.",
-            "util-tonemap"=>"Map tagged HDR video to standard BT.709 MP4. Choose a tone curve for the highlights.",
-            "util-animate"=>"Reduce frame rate and width for looping WebP or GIF output. Processes the first two minutes.",
-            "util-denoise"=>"Reduce steady noise on the first audio track. Higher settings can affect speech.",
             "util-clipboard"=>"Optional text history for this session. Copy plain, then paste with Ctrl+V. Ctrl+Alt+V pastes plain text. Turning history off clears pins.",
             "util-pin"=>"Press Ctrl+Alt+T to pin or unpin the active window. Turning this off releases your pins.",
-            "util-preview"=>"Choose a file or enable Ctrl+Alt+Space for one selected file in Explorer. Preview images or text, plus PDF, video and audio with optional components.",
             "util-layouts"=>"Save open window positions by application. Reopen the same apps before restoring. Multiple windows match in stacking order.",
-            "util-hash"=>"Calculate a checksum or compare it with the expected hexadecimal digest.",
-            "util-compare"=>"Compare relative paths and sizes, then hash equal-sized files. Links and offline placeholders are skipped.",
-            "util-bulk"=>"Export a folder tree or up to 250 selected images, one at a time. Optional image watermark in the lower right. Existing files stay intact.",
             "util-startup"=>"Review sign-in entries and check flagged commands. Disable or restore your own entries here. Windows manages machine-wide and packaged apps.",
             "util-info"=>"Read hardware and storage information from Windows. Temperature and battery details depend on the sensors available.",
             "util-apps"=>"Review installed desktop applications and possible leftover folders. Use Windows Apps for packaged software.",
@@ -213,14 +375,13 @@ impl Session {
             "util-ocr"=>"Move the pointer to the display to capture, then drag over text in the preview. Windows OCR runs locally.",
             "util-color"=>"Move the pointer to the display to capture, then click a pixel in the preview for its RGB and hex values.",
             "util-locks"=>"Check which applications Windows reports as using a file. Processes are left running.",
-            "util-rename"=>"Preview changes as you type. Use {name} for the original stem and {n} for a sequence. Find and replace applies to the stem. Extensions are preserved.",
             "util-awake"=>"Prevent automatic sleep or keep the display lit. Leave the minutes blank for no time limit. Closing the Workbench stops this request.",
             "util-schedule"=>"Run one action after a delay. A new timer replaces the previous one. Closing the Workbench cancels it.",
             "util-audio"=>"Use Ctrl+Alt+F9 for the next output and Ctrl+Alt+F10 for the next microphone. Apps with separate routing may keep their selection.",
             "util-display"=>"Save current resolutions, positions, rotation, refresh rates and available HDR states. Use the same connected monitors.",
             "util-storage"=>"See space by category, largest top-level folders and individual files. Sizes include every file name.",
             _=>"Only nonempty files with matching sizes are hashed. Preview matches or open Explorer. Recycle rechecks both files before moving one copy.",
-        }.into());
+        }}.into());
         match id {
             "util-rules" => automation::edit(ui, "open", ""),
             "util-info" => self.worker(ui, |stop| info::report(stop)),
@@ -426,9 +587,7 @@ impl Session {
             }
             "util-hash" => {
                 if let Some(path) = rfd::FileDialog::new().pick_file() {
-                    let expected = ui.get_util_text().to_string();
-                    let long = value == "SHA-512";
-                    self.worker(ui, move |stop| data::checksum(&path, &expected, long, stop));
+                    self.hash(ui, path, value == "SHA-512");
                 }
             }
             "util-audio-keys" => audio::shortcuts(ui, true),
@@ -445,8 +604,7 @@ impl Session {
                 else {
                     return;
                 };
-                ui.set_util_path(format!("{} ↔ {}", left.display(), right.display()).into());
-                self.worker(ui, move |stop| data::compare(&left, &right, stop));
+                self.compare(ui, left, right);
             }
             "util-mark" => {
                 if self.watermark.is_some() {
@@ -463,47 +621,7 @@ impl Session {
                 );
             }
             "util-bulk" | "util-bulk-folder" => {
-                let edge = ui.get_util_text().trim().parse().unwrap_or(u32::MAX);
-                let quality = ui.get_util_find().trim().parse().unwrap_or(0);
-                if edge > 8192 || !(1..=100).contains(&quality) {
-                    ui.set_util_status(
-                        "Use 0–8192 for the maximum edge and 1–100 for quality.".into(),
-                    );
-                    return;
-                }
-                let (files, source) = if action == "util-bulk-folder" {
-                    let Some(dir) = rfd::FileDialog::new()
-                        .set_title("Choose the source folder")
-                        .pick_folder()
-                    else {
-                        return;
-                    };
-                    (Vec::new(), Some(dir))
-                } else {
-                    let Some(files) = rfd::FileDialog::new()
-                        .add_filter("Images", crate::exports::FileKind::Image.extensions())
-                        .pick_files()
-                    else {
-                        return;
-                    };
-                    (files, None)
-                };
-                let Some(destination) = rfd::FileDialog::new()
-                    .set_title("Save new images in")
-                    .pick_folder()
-                else {
-                    return;
-                };
-                let job = data::Batch {
-                    source,
-                    files,
-                    destination,
-                    logo: self.watermark.clone(),
-                    edge,
-                    quality,
-                    format: value.to_lowercase(),
-                };
-                self.worker(ui, move |stop| job.run(stop));
+                self.bulk(ui, value, None, action == "util-bulk-folder")
             }
             "util-rule-add" => automation::edit(ui, "add", value),
             "util-windows" => applications::windows(id == "util-startup"),

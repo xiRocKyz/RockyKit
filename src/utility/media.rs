@@ -425,6 +425,30 @@ pub(super) fn output(
     })
 }
 impl Session {
+    pub(super) fn select_media(&mut self, ui: &Workbench, file: PathBuf) {
+        if ui.get_util_id() == "util-sync" {
+            match cues(&file) {
+                Ok(items) => self.cues = items,
+                Err(e) => {
+                    ui.set_util_status(e.into());
+                    return;
+                }
+            }
+        }
+        ui.set_util_path(
+            file.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .as_ref()
+                .into(),
+        );
+        self.source = Some(file);
+        Report::message("").show(ui);
+        if ui.get_util_id() == "util-sync" {
+            self.media(ui, "util-sync-refresh", "");
+        }
+    }
+
     pub(super) fn media(&mut self, ui: &Workbench, action: &str, value: &str) {
         let tool = ui.get_util_id().to_string();
         if tool == "util-sync" {
@@ -459,24 +483,7 @@ impl Session {
             }) else {
                 return;
             };
-            if tool == "util-sync" {
-                match cues(&file) {
-                    Ok(items) => self.cues = items,
-                    Err(e) => {
-                        ui.set_util_status(e.into());
-                        return;
-                    }
-                }
-            }
-            ui.set_util_path(
-                file.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .as_ref()
-                    .into(),
-            );
-            self.source = Some(file);
-            Report::message("").show(ui);
+            return self.select_media(ui, file);
         }
         if action == "util-nudge" {
             let Ok(ms) = ui.get_util_text().trim().parse::<i64>() else {

@@ -224,6 +224,42 @@ fn workbench_layouts_and_search() {
         assert_eq!(ui.get_cleanup_rows().row_count(), 0);
         hdr::game_mode::refresh(&ui, &mode);
         render("game-narrow");
+        window.dispatch_event(KeyPressed {
+            text: Key::Control.into(),
+        });
+        key("u".into());
+        window.dispatch_event(KeyReleased {
+            text: Key::Control.into(),
+        });
+        assert_eq!(ui.get_utility_groups().row_count(), 3);
+        assert!(ui.get_util_id().is_empty());
+        render("utilities-narrow");
+        window.set_size(PhysicalSize::new(1180, 820));
+        render("utilities");
+        window.dispatch_event(KeyPressed {
+            text: Key::Control.into(),
+        });
+        key("f".into());
+        window.dispatch_event(KeyReleased {
+            text: Key::Control.into(),
+        });
+        platform::update_timers_and_animations();
+        for ch in "uninstaller".chars() {
+            key(ch.to_string().into());
+        }
+        assert_eq!(ui.get_filter_text(), "uninstaller");
+        let groups = ui.get_utility_groups();
+        assert_eq!(groups.row_count(), 1);
+        assert_eq!(
+            groups.row_data(0).unwrap().items.row_data(0).unwrap().id,
+            "util-apps"
+        );
+        key(Key::Return.into());
+        assert_eq!(ui.get_util_id(), "util-apps");
+        action("go", "sys-utilities");
+        assert!(ui.get_filter_text().is_empty());
+        assert!(!ui.get_util_busy());
+        window.set_size(PhysicalSize::new(740, 560));
         for (id, title) in [
             ("util-info", "System Information"),
             ("util-apps", "Uninstaller"),
@@ -256,10 +292,18 @@ fn workbench_layouts_and_search() {
             ("util-animate", "Animated WebP and GIF Optimizer"),
             ("util-denoise", "Audio Noise Reduction"),
         ] {
-            action("util-select", title);
+            action("go", id);
             assert_eq!(ui.get_util_id(), id);
-            assert_eq!(ui.get_util_choice(), title);
-            assert_eq!(ui.get_system_tab(), "utilities");
+            assert_eq!(ui.get_util_name(), title);
+            assert_eq!(ui.get_utility_groups().row_count(), 0);
+            if tools::TOOLS.iter().any(|t| t.id == id) {
+                assert_eq!(ui.get_page(), id);
+                assert!(ui.get_tabs().iter().any(|t| t.id == id));
+                assert!(!tools::system_actions().any(|a| a.0 == id));
+            } else {
+                assert_eq!(ui.get_system_tab(), "utilities");
+                assert_eq!(ui.get_page(), "system");
+            }
             assert!(!ui.get_util_hint().is_empty());
             render(id);
             if id == "util-duplicates" {
@@ -287,12 +331,50 @@ fn workbench_layouts_and_search() {
             }
         }
         assert_eq!(
-            ui.get_util_choices().row_count(),
-            tools::SYSTEM_ACTIONS
+            tools::UTILITY_GROUPS
                 .iter()
-                .filter(|a| a.0.starts_with("util-"))
-                .count()
+                .map(|(_, entries)| entries.len())
+                .sum::<usize>(),
+            18
         );
+        assert_eq!(tools::TOOLS.len(), 101);
+        let sample = tmp.path().join("private-clip.wav");
+        std::fs::write(&sample, b"sample").unwrap();
+        app.borrow_mut().drop_files(&ui, vec![sample]);
+        assert_eq!(ui.get_util_path(), "private-clip.wav");
+        ui.set_util_text("18".into());
+        ui.set_util_format(1);
+        action("go", "util-animate");
+        assert_eq!(ui.get_util_text(), "480");
+        assert_eq!(ui.get_util_format(), 0);
+        let sample = tmp.path().join("private-frame.gif");
+        std::fs::write(&sample, b"sample").unwrap();
+        app.borrow_mut().drop_files(&ui, vec![sample]);
+        assert_eq!(ui.get_util_path(), "private-frame.gif");
+        action("back", "");
+        assert_eq!(ui.get_util_path(), "private-clip.wav");
+        assert_eq!(ui.get_util_text(), "18");
+        assert_eq!(ui.get_util_format(), 1);
+        action("pin", "util-denoise");
+        action("go", "pinned");
+        assert!(ui.get_catalog().iter().any(|t| t.id == "util-denoise"));
+        assert!(ui.get_util_id().is_empty());
+        assert!(ui.get_util_path().is_empty());
+        ui.set_query("noise reduction".into());
+        action("query", "");
+        assert_eq!(
+            ui.get_commands()
+                .iter()
+                .filter(|t| t.id == "util-denoise")
+                .count(),
+            1
+        );
+        action("close", "util-denoise");
+        action("go", "util-denoise");
+        assert_eq!(ui.get_util_text(), "12");
+        assert!(ui.get_util_path().is_empty());
+        let prefs = std::fs::read_to_string(tmp.path().join("sample.json")).unwrap();
+        assert!(!prefs.contains("private-"));
         window.set_size(PhysicalSize::new(1180, 820));
     }
     action("go", "pdf-pages");

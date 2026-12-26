@@ -191,6 +191,18 @@ pub(super) struct Batch {
     debounce: slint::Timer,
 }
 impl Batch {
+    pub(super) fn take_paths(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.paths)
+    }
+    pub(super) fn select(&mut self, ui: &crate::Workbench, mut paths: Vec<PathBuf>) {
+        if paths.len() > 500 {
+            ui.set_util_status("Choose at most 500 files.".into());
+            return;
+        }
+        paths.sort();
+        self.paths = paths;
+        self.action(ui, "util-rename-preview");
+    }
     pub(super) fn edit(&mut self, ui: &crate::Workbench) {
         use slint::ComponentHandle;
         if self.paths.is_empty() {
@@ -213,15 +225,10 @@ impl Batch {
     pub(super) fn action(&mut self, ui: &crate::Workbench, action: &str) {
         self.debounce.stop();
         if action == "util-pick-batch" {
-            let Some(mut paths) = rfd::FileDialog::new().pick_files() else {
+            let Some(paths) = rfd::FileDialog::new().pick_files() else {
                 return;
             };
-            if paths.len() > 500 {
-                ui.set_util_status("Choose at most 500 files.".into());
-                return;
-            }
-            paths.sort();
-            self.paths = paths;
+            return self.select(ui, paths);
         }
         match plan(
             &self.paths,

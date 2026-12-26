@@ -72,6 +72,8 @@ fn main() -> Result<(), slint::PlatformError> {
     state.borrow_mut().init(&ui);
     if launch.as_deref() == Some(std::ffi::OsStr::new("--system")) {
         state.borrow_mut().go(&ui, "system");
+    } else if launch.as_deref() == Some(std::ffi::OsStr::new("--utilities")) {
+        state.borrow_mut().go(&ui, "sys-utilities");
     }
     let handle = ui.as_weak();
     let app = state.clone();

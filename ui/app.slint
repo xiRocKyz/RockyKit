@@ -6,6 +6,7 @@ export struct HdrChoice { id: string, name: string, selected: bool, executable: 
 export struct GameSetting {id:string,name:string,options:[string],ids:[string],index:int}
 export struct GameBinding { name: string, selected: bool, inherited: bool }
 export struct UtilityRow {title:string,detail:string,value:string,button:string,bar:float,key:string}
+export struct UtilityGroup {name:string, items:[Item]}
 export struct CleanupRow { id: string, name: string, detail: string, selected: bool, size: string }
 export component Workbench inherits Window {
     title: "RockyKit"; preferred-width:1180px; preferred-height:820px;
@@ -73,9 +74,11 @@ export component Workbench inherits Window {
     in property <string> update-status;
     in property <bool> hdr-available;
     in property <string> system-tab:"hdr";
-    in property <[string]> util-choices;
-    in-out property <int> util-index;
-    in-out property <string> util-choice;
+    in property <[UtilityGroup]> utility-groups;
+    in property <string> util-name;
+    in-out property <int> util-format;
+    private property <bool> utilities-menu: page=="system" && system-tab=="utilities" && util-id=="";
+    private property <bool> short-menu: utilities-menu && root.height < 680px;
     in property <bool> clip-enabled;
     in property <bool> paste-enabled;
     in property <bool> inspecting;
@@ -181,7 +184,10 @@ export component Workbench inherits Window {
     x:0px;y:0px;width:root.width;height:root.height;
     capture-key-pressed(e) => {
         if(e.modifiers.control && (e.text == "k" || e.text == "K")) {if(root.palette-open){root.palette-open=false;}else{root.launch-palette();} return accept;}
-        if root.library && !root.palette-open && e.modifiers.control && (e.text=="f" || e.text=="F") {
+        if !root.palette-open && e.modifiers.control && (e.text=="u" || e.text=="U") {
+            root.action("go","sys-utilities");return accept;
+        }
+        if (root.library || root.utilities-menu) && !root.palette-open && e.modifiers.control && (e.text=="f" || e.text=="F") {
             root.focus-filter=!root.focus-filter;
             return accept;
         }
@@ -261,7 +267,7 @@ export component Workbench inherits Window {
             vertical-stretch:1; content-y <=> root.scroll-offset;
             VerticalLayout {
                 padding:Paint.inset;spacing:Paint.gap;alignment:start;
-                HorizontalLayout {
+                if !root.short-menu: HorizontalLayout {
                     spacing:12px; height:Paint.compact ? 36px : 46px;
                     Rectangle {width:32px;Glyph {size:30px;symbol:root.page;colorize:Paint.accent;}}
                     Heading {text:root.section;horizontal-stretch:1;}
@@ -312,20 +318,54 @@ export component Workbench inherits Window {
                 }
                 if root.page=="system": HorizontalLayout {
                     alignment:start; spacing:6px;
-                    for tab in [{name:"Auto HDR",id:"system",key:"hdr"},{name:"Game Mode",id:"sys-game",key:"game"},{name:"Cleanup",id:"sys-cleanup",key:"cleanup"},{name:"Utilities",id:"util-storage",key:"utilities"}]: KeyButton {
+                    for tab in [{name:"Auto HDR",id:"system",key:"hdr"},{name:"Game Mode",id:"sys-game",key:"game"},{name:"Cleanup",id:"sys-cleanup",key:"cleanup"},{name:"Utilities",id:"sys-utilities",key:"utilities"}]: KeyButton {
                         text:tab.name;nav:true;selected:root.system-tab==tab.key;
-                        activated=>{if !self.selected { root.action("go",tab.id); }}
+                        activated=>{if !self.selected || (tab.key=="utilities" && !root.utilities-menu) { root.action("go",tab.id); }}
                     }
                 }
-                if root.page=="system" && root.system-tab=="utilities": VerticalLayout {
-                    spacing:Paint.gap;
-                    HorizontalLayout {
-                        spacing:14px;
-                        ComboBox {width:222px;model:root.util-choices;current-index<=>root.util-index;current-value<=>root.util-choice;
-                            selected(name)=>{root.action("util-select",name);}
-                        }
-                        Label {text:root.util-hint;wrap:word-wrap;color:Paint.muted;horizontal-stretch:1;}
+                if root.utilities-menu: VerticalLayout {
+                    spacing:root.short-menu ? 8px : Paint.gap;
+                    InputField {
+                        in property <bool> focus-request:root.focus-filter;
+                        changed focus-request => { self.take-focus(); }
+                        height:root.short-menu || Paint.compact ? 38px : 50px;
+                        search:true;clearable:true;hint:"Search utilities";value<=>root.filter-text;
+                        edited(t)=>{root.action("filter","");}
+                        accepted=>{if root.utility-groups.length>0 {root.action("go",root.utility-groups[0].items[0].id);}}
                     }
+                    if root.utility-groups.length==0: Label {text:"No matching utilities. Try another name or use Ctrl+K to search all tools.";color:Paint.muted;}
+                    HorizontalLayout {
+                        spacing:12px; alignment:start;
+                        for group in root.utility-groups: VerticalLayout {
+                            width:(root.width - 2 * Paint.inset - 24px) / 3;
+                            spacing:root.short-menu ? 4px : 6px;alignment:start;
+                            HorizontalLayout {
+                                height:root.short-menu ? 23px : 32px;spacing:8px;
+                                Rectangle {width:18px; Glyph {symbol:group.name=="Desktop" ? "rail" : group.name=="Storage & apps" ? "Files" : "system";colorize:Paint.accent;}}
+                                Label {text:group.name;color:Paint.accent;horizontal-stretch:1;font-weight:600;}
+                            }
+                            for entry in group.items: Pressable {
+                                height:root.short-menu || Paint.compact ? 33px : 46px;
+                                help:entry.name;background:self.hovered || self.focused ? Paint.selected : Paint.panel;
+                                HorizontalLayout {
+                                    padding-left:10px;padding-right:8px;spacing:3px;
+                                    Label {text:entry.name;horizontal-stretch:1;font-size:root.width<880px ? 13px : 14px;}
+                                    Rectangle {width:14px;Glyph {size:14px;symbol:"forward";}}
+                                }
+                                activated=>{root.action("go",entry.id);}
+                            }
+                        }
+                    }
+                    if !root.short-menu: Technical {text:"Ctrl+U   Utilities       Ctrl+K   All tools       Enter   Open first match";}
+                }
+                if root.util-id!="": VerticalLayout {
+                    spacing:Paint.gap;
+                    if root.page=="system": HorizontalLayout {
+                        spacing:14px;
+                        KeyButton {symbol:"back";text:"All utilities";help:"All utilities (Ctrl+U)";activated=>{root.action("go","sys-utilities");}}
+                        Heading {text:root.util-name;font-size:20px;horizontal-stretch:1;}
+                    }
+                    Label {text:root.util-hint;wrap:word-wrap;color:Paint.muted;}
                     Rule {}
                     if root.util-id=="util-audio": HorizontalLayout {
                         spacing:10px;KeyButton {text:"Refresh devices";activated=>{root.action("util-refresh","");}}
@@ -442,7 +482,7 @@ export component Workbench inherits Window {
                     if root.util-id=="util-hash": VerticalLayout {
                         spacing:8px;
                         HorizontalLayout {spacing:8px;
-                            hash-alg := ComboBox {model:["SHA-256","SHA-512"];}
+                            hash-alg := ComboBox {model:["SHA-256","SHA-512"];current-index<=>root.util-format;}
                             InputField {hint:"Expected digest (optional)";value<=>root.util-text;horizontal-stretch:1;}
                             KeyButton {text:"Choose file…";primary:true;enabled:!root.util-busy;activated=>{root.action("util-hash",hash-alg.current-value);}}
                         }
@@ -456,7 +496,7 @@ export component Workbench inherits Window {
                     if root.util-id=="util-bulk": VerticalLayout {
                         spacing:10px;
                         HorizontalLayout {spacing:8px;
-                            bulk-format := ComboBox {model:["JPG","PNG","WebP"];}
+                            bulk-format := ComboBox {model:["JPG","PNG","WebP"];current-index<=>root.util-format;}
                             Label {text:"Max edge (0 keeps size)";}
                             InputField {value<=>root.util-text;horizontal-stretch:1;}
                             Label {text:"JPEG quality";}
@@ -523,7 +563,7 @@ export component Workbench inherits Window {
                         HorizontalLayout {spacing:10px;
                             if root.util-id=="util-denoise" || root.util-id=="util-compress": Label {text:root.util-id=="util-denoise" ? "Reduction (dB)" : "Target (MiB)";}
                             if root.util-id=="util-denoise" || root.util-id=="util-compress": InputField {horizontal-stretch:1;value<=>root.util-text;}
-                            encoding := ComboBox {horizontal-stretch:1;
+                            encoding := ComboBox {horizontal-stretch:1;current-index<=>root.util-format;
                                 model:root.util-id=="util-convert" ? ["H.264 · MP4","HEVC · MKV","VP9 · WebM","NVIDIA · MP4","Intel · MP4","AMD · MP4"] :
                                     root.util-id=="util-animate" ? ["WebP","GIF"] : root.util-id=="util-denoise" ? ["WAV","FLAC"] :
                                     root.util-id=="util-tonemap" ? ["Hable","Reinhard","Mobius"] : root.util-id=="util-sync" ? ["SRT","WebVTT"] : ["MP4"];
@@ -873,7 +913,7 @@ export component Workbench inherits Window {
                     }
                     if root.hdr-watcher-running: Label {text:"The HDR watcher stays in the Windows tray when the Workbench closes.";wrap:word-wrap;color:Paint.muted;}
                 }
-                if root.page!="settings" && root.page!="system" && root.page!="image" && root.page!="large-type" && root.page!="file-inspect" && root.page!="zip-list" && !root.export-page: VerticalLayout {spacing:10px;
+                if root.util-id=="" && root.page!="settings" && root.page!="system" && root.page!="image" && root.page!="large-type" && root.page!="file-inspect" && root.page!="zip-list" && !root.export-page: VerticalLayout {spacing:10px;
                     Label {text:root.tool-copy;wrap:word-wrap;color:Paint.muted;}
                     HorizontalLayout {alignment:start;spacing:3px;
                         for name[i] in root.modes: KeyButton{text:name;selected:i==root.mode;activated=>{root.action("mode",name);}}

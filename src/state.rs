@@ -31,6 +31,8 @@ pub struct State {
     #[cfg(windows)]
     utility: crate::utility::Session,
     #[cfg(windows)]
+    file_drafts: HashMap<&'static str, crate::utility::FileDraft>,
+    #[cfg(windows)]
     cleanup: crate::cleanup::Session,
     pub prefs: Settings,
     path: Option<PathBuf>,
@@ -58,6 +60,8 @@ impl State {
             cleanup: Default::default(),
             #[cfg(windows)]
             utility: Default::default(),
+            #[cfg(windows)]
+            file_drafts: Default::default(),
             #[cfg(windows)]
             desktop: Default::default(),
             #[cfg(windows)]
@@ -212,12 +216,12 @@ impl State {
                 .position(|id| id == t.id.as_str())
                 .unwrap_or(TOOLS.len())
         });
-        for &(id, name, keywords) in tools::SYSTEM_ACTIONS {
+        for &(id, name, keywords) in tools::system_actions() {
             if tools::matches(&q, name) || tools::matches(&q, keywords) {
                 rows.push(Item {
                     id: id.into(),
                     name: name.into(),
-                    detail: "Action".into(),
+                    detail: "System".into(),
                     ..Default::default()
                 });
             }
@@ -245,8 +249,11 @@ impl State {
     pub fn go(&mut self, ui: &Workbench, id: &str) {
         if tool(id).is_none()
             && !matches!(id, "home" | "recent" | "pinned" | "settings")
-            && !tools::SYSTEM_ACTIONS.iter().any(|entry| entry.0 == id)
+            && !tools::system_actions().any(|entry| entry.0 == id)
         {
+            return;
+        }
+        if id == self.page() && id.starts_with("util-") {
             return;
         }
         if id != self.page() {
@@ -259,11 +266,48 @@ impl State {
         }
         self.show(ui);
     }
+    fn utility_menu(&self, ui: &Workbench) {
+        let query = bounded(&ui.get_filter_text(), 128);
+        if ui.get_filter_text() != query {
+            ui.set_filter_text(query.as_str().into());
+        }
+        let query = query.to_lowercase();
+        let mut groups = Vec::new();
+        for &(name, entries) in tools::UTILITY_GROUPS {
+            let items: Vec<_> = entries
+                .iter()
+                .filter(|(_, title, keywords)| {
+                    if query.is_empty() {
+                        return true;
+                    }
+                    let title = title.to_lowercase();
+                    let name = name.to_lowercase();
+                    query.split_whitespace().all(|term| {
+                        title.contains(term) || name.contains(term) || keywords.contains(term)
+                    })
+                })
+                .map(|&(id, title, _)| Item {
+                    id: id.into(),
+                    name: title.into(),
+                    ..Default::default()
+                })
+                .collect();
+            if !items.is_empty() {
+                groups.push(crate::UtilityGroup {
+                    name: name.into(),
+                    items: model(items),
+                });
+            }
+        }
+        ui.set_utility_groups(model(groups));
+    }
+
     fn show(&mut self, ui: &Workbench) {
         let (page, tab) = match self.page() {
             "sys-cleanup" => ("system", "cleanup"),
             "sys-game" => ("system", "game"),
-            key if key.starts_with("util-") => ("system", "utilities"),
+            "sys-utilities" => ("system", "utilities"),
+            key if key.starts_with("util-") && tool(key).is_none() => ("system", "utilities"),
             other => (other, "hdr"),
         };
         let page = page.to_owned();
@@ -274,10 +318,16 @@ impl State {
         {
             crate::hdr::ui::leave(ui);
             #[cfg(windows)]
-            self.utility.leave(ui);
-            #[cfg(windows)]
             self.cleanup.leave(ui);
         }
+        #[cfg(windows)]
+        if !ui.get_util_id().is_empty() {
+            if let Some(t) = tool(&ui.get_util_id()).filter(|t| self.tabs.contains(&t.id)) {
+                self.file_drafts.insert(t.id, self.utility.take_draft(ui));
+            }
+            self.utility.leave(ui);
+        }
+        ui.set_utility_groups(ModelRc::default());
         ui.set_system_tab(tab.into());
         ui.set_page(page.as_str().into());
         ui.invoke_reset_view();
@@ -288,12 +338,17 @@ impl State {
         ui.set_invalid(false);
         ui.set_can_back(self.at > 0);
         ui.set_can_forward(self.at + 1 < self.history.len());
-        if page == "system" && tab == "utilities" {
+        if self.page() == "sys-utilities" {
+            self.utility_menu(ui);
+        } else if self.page().starts_with("util-") {
             #[cfg(windows)]
             {
                 let id = self.page().to_string();
                 self.utility.open(ui, &id);
                 self.desktop.show(ui);
+                if let Some(draft) = self.file_drafts.remove(id.as_str()) {
+                    self.utility.restore_draft(ui, draft);
+                }
             }
         } else if page == "system" && tab == "cleanup" {
             #[cfg(windows)]
@@ -312,26 +367,28 @@ impl State {
             self.prefs.recent.retain(|id| id != t.id);
             self.prefs.recent.insert(0, page);
             self.save(ui);
-            let d = self.drafts.entry(t.id).or_insert_with(|| Draft {
-                text: t.initial.into(),
-                second: t.second.into(),
-                mode: 0,
-                generated: match t.id {
-                    "uuid" => Some(crate::text_tools::uuid()),
-                    "password" => Some(crate::text_more::password(t.initial, false)),
-                    _ => None,
-                },
-            });
-            ui.set_source(d.text.as_str().into());
-            ui.set_secondary(d.second.as_str().into());
-            ui.set_mode(d.mode as i32);
             ui.set_tool_name(t.name.into());
             ui.set_tool_group(t.group.into());
             ui.set_tool_copy(t.description.into());
-            ui.set_modes(model(
-                t.modes.iter().map(|s| SharedString::from(*s)).collect(),
-            ));
-            self.result(ui);
+            if !t.id.starts_with("util-") {
+                let d = self.drafts.entry(t.id).or_insert_with(|| Draft {
+                    text: t.initial.into(),
+                    second: t.second.into(),
+                    mode: 0,
+                    generated: match t.id {
+                        "uuid" => Some(crate::text_tools::uuid()),
+                        "password" => Some(crate::text_more::password(t.initial, false)),
+                        _ => None,
+                    },
+                });
+                ui.set_source(d.text.as_str().into());
+                ui.set_secondary(d.second.as_str().into());
+                ui.set_mode(d.mode as i32);
+                ui.set_modes(model(
+                    t.modes.iter().map(|s| SharedString::from(*s)).collect(),
+                ));
+                self.result(ui);
+            }
         } else {
             ui.set_source("".into());
             ui.set_secondary("".into());
@@ -442,6 +499,10 @@ impl State {
 
     pub fn drop_files(&mut self, ui: &Workbench, paths: Vec<PathBuf>) {
         ui.set_dragging(false);
+        #[cfg(windows)]
+        if self.page().starts_with("util-") && tool(self.page()).is_some() {
+            return self.utility.drop_files(ui, paths);
+        }
         match crate::file_drop::destination(self.page(), &paths) {
             Ok("image") => self.image(ui, paths.into_iter().next().unwrap()),
             Ok(id @ ("file-inspect" | "table-data" | "zip-list")) => {
@@ -540,15 +601,6 @@ impl State {
                 }
             }
             #[cfg(windows)]
-            "util-select" => {
-                if let Some(entry) = tools::SYSTEM_ACTIONS
-                    .iter()
-                    .find(|entry| entry.0.starts_with("util-") && entry.1 == value)
-                {
-                    self.go(ui, entry.0)
-                }
-            }
-            #[cfg(windows)]
             a if a.starts_with("util-") && self.page().starts_with("util-") => {
                 self.utility.action(ui, a, value)
             }
@@ -566,6 +618,7 @@ impl State {
             }
             "query" => self.commands(ui),
             "release-commands" => ui.set_commands(ModelRc::default()),
+            "filter" if self.page() == "sys-utilities" => self.utility_menu(ui),
             "filter" => self.catalog(ui),
             "category" => {
                 ui.set_category(value.into());
@@ -640,6 +693,8 @@ impl State {
                 self.update_tabs(ui);
                 self.select_tab(ui);
                 self.drafts.remove(value);
+                #[cfg(windows)]
+                self.file_drafts.remove(value);
                 self.export_inputs.remove(value);
                 if self.local_file_job.is_some_and(|(id, _)| id == value) {
                     self.cancel_job();
