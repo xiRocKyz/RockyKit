@@ -164,6 +164,28 @@ fn parse(value: &str) -> Option<(Chord, String)> {
 fn channel(action: &str) -> &str {
     action.split_once(':').map_or(action, |p| p.0)
 }
+pub(super) fn allowed_target(path: &str) -> bool {
+    let p = Path::new(path);
+    valid_game(path)
+        && !path.starts_with(['\\', '/'])
+        && ![
+            "explorer.exe",
+            "rockykit.exe",
+            "winlogon.exe",
+            "taskmgr.exe",
+            "cmd.exe",
+            "powershell.exe",
+            "pwsh.exe",
+            "conhost.exe",
+            "windowsterminal.exe",
+        ]
+        .iter()
+        .any(|name| p.file_name().is_some_and(|s| s.eq_ignore_ascii_case(name)))
+        && !std::env::var_os("SystemRoot").is_some_and(|root| {
+            path.to_lowercase()
+                .starts_with(&root.to_string_lossy().to_lowercase())
+        })
+}
 impl Settings {
     pub(crate) fn remove_layout(&mut self, name: &str) {
         let id = format!("screen:{name}");
@@ -187,6 +209,8 @@ impl Settings {
         fn sanitize(actions: &mut Vec<String>) {
             actions.retain(|a| {
                 effects::OPTIONS.iter().any(|x| x.0 == a)
+                    || a == "reopen"
+                    || a.strip_prefix("close:").is_some_and(allowed_target)
                     || a.len() < 512
                         && !a.contains('\0')
                         && matches!(channel(a), "mic" | "out" | "screen")
@@ -222,6 +246,9 @@ impl Settings {
             let mut result = p.actions.clone();
             if p.inherit {
                 for a in &self.actions {
+                    if a == "reopen" && p.actions.iter().any(|item| item.starts_with("close:")) {
+                        continue;
+                    }
                     if !result.iter().any(|item| channel(item) == channel(a)) {
                         result.push(a.clone())
                     }
@@ -299,11 +326,36 @@ pub fn refresh(ui: &Workbench, prefs: &Settings) {
     let keys = profile.map_or(&prefs.global, |p| &p.keys);
     let inherit = profile.is_some_and(|p| p.inherit);
     let actions = profile.map_or(&prefs.actions, |p| &p.actions);
+    let inherited_close = inherit
+        && !actions.iter().any(|a| a.starts_with("close:"))
+        && prefs.actions.iter().any(|a| a.starts_with("close:"));
+    let close_actions = if inherited_close {
+        &prefs.actions
+    } else {
+        actions
+    };
+    ui.set_background_inherited(inherited_close);
+    ui.set_background_target(
+        close_actions
+            .iter()
+            .find_map(|a| a.strip_prefix("close:"))
+            .unwrap_or_default()
+            .into(),
+    );
+    ui.set_background_reopen(close_actions.iter().any(|a| a == "reopen"));
     let devices = ui.get_game_devices();
     for (i, mut d) in devices.iter().enumerate() {
-        let enabled = actions.iter().any(|a| a == d.id.as_str());
-        if enabled != d.selected {
+        let inherited = inherit
+            && !actions.iter().any(|a| channel(a) == channel(&d.id))
+            && prefs.actions.iter().any(|a| a == d.id.as_str());
+        let enabled = inherited || actions.iter().any(|a| a == d.id.as_str());
+        if enabled != d.selected || inherited != !d.executable.is_empty() {
             d.selected = enabled;
+            d.executable = if inherited {
+                "Global".into()
+            } else {
+                "".into()
+            };
             devices.set_row_data(i, d)
         }
     }
@@ -378,6 +430,43 @@ pub fn edit(
             refresh(ui, prefs);
             return Ok(false);
         }
+        "hdr-guard-close" | "hdr-guard-reopen" | "hdr-guard-unset" => {
+            let actions = if let Some(i) = pos {
+                &mut prefs.profiles[i].actions
+            } else {
+                &mut prefs.actions
+            };
+            if action == "hdr-guard-close" {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_title("Choose a background application")
+                    .add_filter("Applications", &["exe"])
+                    .pick_file()
+                else {
+                    return Ok(false);
+                };
+                let name = path
+                    .to_str()
+                    .filter(|s| allowed_target(s))
+                    .ok_or("Choose a regular desktop application outside Windows.")?;
+                if !crate::utility::confirm(
+                    "Enable close requests",
+                    &format!(
+                        "Ask {} to close whenever the selected game profile activates? Save any edits first. Some apps may discard unsaved changes.",
+                        path.display()
+                    ),
+                ) {
+                    return Ok(false);
+                }
+                actions.retain(|a| !a.starts_with("close:") && a != "reopen");
+                actions.push(format!("close:{name}"));
+            } else if action == "hdr-guard-unset" {
+                actions.retain(|a| !a.starts_with("close:") && a != "reopen");
+            } else if actions.iter().any(|a| a == "reopen") {
+                actions.retain(|a| a != "reopen")
+            } else if actions.iter().any(|a| a.starts_with("close:")) {
+                actions.push("reopen".into())
+            }
+        }
         "hdr-guard-clear" | "hdr-guard-device" => {
             let actions = if let Some(i) = pos {
                 &mut prefs.profiles[i].actions
@@ -385,7 +474,7 @@ pub fn edit(
                 &mut prefs.actions
             };
             if action == "hdr-guard-clear" {
-                actions.retain(|a| !a.contains(':'))
+                actions.retain(|a| !matches!(channel(a), "mic" | "out" | "screen"))
             } else if ui.get_game_devices().iter().any(|d| d.id == value) {
                 let remove = actions.iter().any(|a| a == value);
                 actions.retain(|a| channel(a) != channel(value));
@@ -489,6 +578,27 @@ pub fn edit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn background_apps_require_ordinary_paths_and_explicit_reopen() {
+        assert!(!allowed_target(r"C:\Windows\explorer.exe"));
+        assert!(!allowed_target("cmd.exe"));
+        let mut mode = Settings {
+            enabled: true,
+            actions: vec!["reopen".into(), r"close:C:\Apps\First.exe".into()],
+            ..Default::default()
+        };
+        mode.profiles.push(Profile {
+            exe: r"C:\Games\Game.exe".into(),
+            inherit: true,
+            actions: vec![r"close:C:\Apps\Second.exe".into()],
+            keys: vec![],
+        });
+        mode.validate();
+        assert_eq!(
+            mode.actions(r"C:\Games\Game.exe", || true),
+            [r"close:C:\Apps\Second.exe"]
+        );
+    }
     #[test]
     fn parses_exact_combinations_and_reserves_recovery() {
         assert_eq!(

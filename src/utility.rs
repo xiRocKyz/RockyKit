@@ -5,7 +5,7 @@ pub(crate) mod screens;
 mod storage;
 pub(crate) mod timing;
 mod vision;
-fn confirm(title: &str, text: &str) -> bool {
+pub(crate) fn confirm(title: &str, text: &str) -> bool {
     rfd::MessageDialog::new()
         .set_title(title)
         .set_description(text)

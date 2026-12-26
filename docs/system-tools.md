@@ -60,6 +60,14 @@ Each list supports 24 shortcuts and you can add 24 executable profiles. Supporte
 
 The tray watcher installs keyboard or mouse filters only while needed for a matched game. It checks foreground focus before suppressing events and never saves typed input. Game Mode has no effect on the HDR switch. Protected applications, games that use raw input and some Windows shortcuts may bypass these filters. Use the tray switch to disable all blocking.
 
+### Optional game actions
+
+- Windows Focus uses the PC’s Focus and notification preferences where supported. RockyKit ends only sessions it started.
+- The first XInput controller supports Back + Y for the primary display HDR toggle and Back + X for pausing or resuming Auto HDR. Each shortcut is opt-in. RockyKit checks at 125 ms intervals only during a matching foreground session with a controller shortcut configured. The game can still see these buttons.
+- Choose a background app only if you want RockyKit to request closure when a matching game gains focus. Save work first. The app can decline the normal window close message. Reopen is optional. It requires the selected process to have exited and the program file to appear unchanged. Reopening starts the executable without any previous arguments. A normal watcher exit or disabling Game Mode releases the session early.
+
 ## Auto HDR and the tray
+
+**Refresh status** shows the source of a request, such as a game profile, decoded signal or file metadata. It also reports SDR, unknown formats and fullscreen requirements. Multiple visible players can contribute different signals. No titles or filenames are included. Choose **Audio devices…** in the tray to pick a default without opening the Workbench.
 
 See [Auto HDR and playback](system-hdr.md). Right-click the tray icon for Auto HDR and Game Mode, plus the HDR controls, Video playback, Displays and Preferences submenus. **Restore HDR and quit** stops the watcher and releases its filters. Cleanup runs only from its tab.

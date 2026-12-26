@@ -58,7 +58,7 @@ The local build after 0.3.2 reuses automatic game matches until a preference or 
 
 ## System tabs · local development
 
-The local build keeps the 0.3.2 version. Publication is on hold. System pages are searchable actions in `src/tools.rs`. The Workbench tool count stays at 89. See [System features](system-tools.md) for the three-tab navigation, input profiles, cleanup limits and tray lifecycle.
+The local build keeps the 0.3.2 version. Publication is on hold. System pages are searchable actions in `src/tools.rs`. The Workbench tool count stays at 89. See [System features](system-tools.md) for tab navigation, input profiles, cleanup limits and tray lifecycle.
 
 Game Mode uses the existing foreground event loop and optional v1 settings. One store lookup runs when global blocking becomes active. The guard releases its hooks when focus moves away. Cleanup scans on a short-lived worker, stores a bounded selection only in memory and discards it on navigation. Use the disposable fixture tests for deletion checks. Real Recycle Bin contents are outside the test fixtures.
 
@@ -77,3 +77,5 @@ Keep Awake and Scheduled Actions use one-shot Workbench timers. A scheduled laun
 ### Screen tools and automation
 
 Screen Colour Picker and Text Extractor share an on-demand primary display capture. The Workbench minimizes before capture and releases its preview on navigation. Automation uses the tray foreground hook. Up to 32 executable rules can keep the screen awake, pin windows or apply temporary input, power, audio and display choices. Game rules take priority over matching actions. The Automation switch is in tray Preferences.
+
+The local verification suite now has 95 tests. Set ROCKYKIT_UI_SAMPLES to a writable directory before running the software-renderer test to generate the OCR fixture. Run the Windows integration tests serially with the matching media components. Check Focus support, controller mappings, real app restoration, live audio and monitor switching on a dedicated desktop. The automatic watcher needs a normal restart after active playback. Publication remains on hold.

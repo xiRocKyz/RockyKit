@@ -1,5 +1,13 @@
 # Native performance baseline
 
+## Utilities and game profiles
+
+The local Windows x64 executable grew from 32,007,680 to 34,589,184 bytes in the separate verification build. The measurements below predate these changes. Active playback was left uninterrupted, so no new idle comparison is available for this revision.
+
+File scans share a short-lived worker design. Storage maintains two top-60 heaps and seven counters. Duplicate Finder holds at most 80,000 candidates and around 12 MiB of path names, then reads repeated sizes through one 128 KiB buffer. Neither builds a persistent index. Screen tools keep a shared in-memory preview of at most 10 million RGBA pixels while open. Capturing and recognizing can temporarily use additional image buffers.
+
+Automation and Game Mode share foreground notifications. The audio tray picker enumerates on request. Timer actions are single-shot. Opt-in controller shortcuts read the first XInput pad eight times per second while the matched game is foreground. Without a controller rule this timer is absent.
+
 ## Local System tabs
 
 Windows x64 with the Workbench closed and the HDR watcher running. Each observation averages twelve one-second process memory samples. CPU time is the change in the Windows process counter over the interval.

@@ -138,6 +138,24 @@ pub fn refresh(ui: &Workbench) {
             None if prefs.enabled => "The background watcher is stopped",
             None => "Off",
         };
+        let reason = if prefs.enabled
+            && matches!(
+                agent_status,
+                Some(Status::Watching | Status::Active | Status::Unsupported)
+            ) {
+            if prefs.mode != super::Mode::Automatic {
+                "Always HDR mode".into()
+            } else {
+                agent::sources()
+            }
+        } else {
+            String::new()
+        };
+        let status = if reason.is_empty() {
+            status.to_string()
+        } else {
+            format!("{status} · {reason}")
+        };
         ui.set_hdr_status(
             if prefs.shortcuts && agent_status.is_some() && !agent::shortcuts_ready() {
                 format!("{status}. Windows could not register every global shortcut.").into()
@@ -527,6 +545,7 @@ pub fn leave(ui: &Workbench) {
     ui.set_game_quick(ModelRc::default());
     ui.set_game_effects(ModelRc::default());
     ui.set_game_devices(ModelRc::default());
+    ui.set_background_target("".into());
     ui.set_hdr_scan_generation(ui.get_hdr_scan_generation().wrapping_add(1));
     ui.set_hdr_discovered(ModelRc::default());
     ui.set_hdr_steam_titles(ModelRc::default());

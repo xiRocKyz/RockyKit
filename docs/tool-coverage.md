@@ -21,6 +21,8 @@ RockyKit also includes PDF text extraction for up to 64 selected pages in readin
 | Cleanup | Local drive selection, Minimal, Full and Reset presets, checkboxes, bounded preview, confirmation and cancellation. Category availability depends on drive. |
 | Game Mode | Global and per-executable key, shortcut and mouse-button filters with optional inheritance. Focus changes restore normal controls. |
 | Tray | Direct Auto HDR and Game Mode switches, with separate HDR, playback, display and preference submenus. |
+| Utilities | Storage Analyzer, Duplicate Finder, Audio Switcher, Display Profiles, Keep Awake, Scheduled Actions, File Locksmith, Batch Rename, Screen Colour Picker, Text Extractor and Automation |
+| Game profile actions | Focus sessions, power plans, audio, display geometry, background app requests, cursor, pointer and controller controls. Auto HDR shows the detected sources. |
 | Steam selection | Default-on category switch in System and tray, plus installed-title exclusions by app ID |
 | Video evidence | Decoded signals, explicit labels and local track metadata when the player exposes a supported absolute path. Opaque streams remain unknown. The local watcher reads Matroska metadata in stages and retains the 512 KiB maximum. |
 | Nuvio 1.1.44 | [Built-in player HDR reader](system-hdr.md#nuvio-built-in-playback) on Windows x64 uses a bundled reader selected through Nuvio’s startup option. Unlabelled HTTP SDR, PQ and HLG fixtures were checked with the original decoder. Custom decoder selections are preserved. |
@@ -43,7 +45,7 @@ The [System workspace](system-tools.md) contains Windows features alongside the 
 
 | Catalog area | RockyKit coverage | Examples still open |
 | --- | --- | --- |
-| Files | File signature and hex preview, top-level ZIP creation, bounded ZIP directory listing, Workbench file routing | Selective ZIP extraction, folder archives, batch rename, duplicate file finder |
+| Files | File signature and hex preview, top-level ZIP creation, bounded ZIP directory listing, Workbench file routing, Batch Rename and Duplicate Finder | Selective ZIP extraction and folder archives |
 | Data | CSV/TSV and JSON conversion with file open and save, precision-preserving JSON formatting | CSV editing, filtering, profiling, charting and cleanup |
 | PDF | Merge, extraction, reordering, rotation, compression, crop, page numbering, text and image exports | Interactive annotation, signing, irreversible redaction and forms |
 | Images | Conversion, resizing, cropping, compression, metadata stripping, stitching and effects | Layer-based editing and batch conversion |

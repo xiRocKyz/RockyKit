@@ -1,3 +1,7 @@
+use ::windows::{
+    UI::Shell::{FocusSession, FocusSessionManager},
+    Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize},
+};
 use std::ptr::{null, null_mut};
 use windows_sys::{
     Win32::{
@@ -17,11 +21,19 @@ pub(super) const OPTIONS: &[(&str, &str)] = &[
     ("mouse", "Disable acceleration"),
     ("speed", "Pointer speed 10/20"),
     ("power", "High performance power plan"),
+    ("focus", "Start a Windows Focus session for notifications"),
+    ("pad-hdr", "Controller · Back + Y toggles primary HDR"),
+    (
+        "pad-pause",
+        "Controller · Back + X pauses or resumes Auto HDR",
+    ),
 ];
 const HIGH: GUID = GUID::from_u128(0x8c5e7fda_e8bf_4a96_9a85_a6e23a8c635c);
 
 #[derive(Default)]
 pub(super) struct Effects {
+    focus: Option<FocusSession>,
+    runtime: bool,
     awake: bool,
     pinned: Option<HWND>,
     audio: crate::utility::audio::Restore,
@@ -96,6 +108,23 @@ impl Effects {
         let mut ok = true;
         for action in actions {
             let done = match action.as_str() {
+                "pad-hdr" | "pad-pause" | "reopen" => true,
+                a if a.starts_with("close:") => true,
+                "focus" => {
+                    self.runtime = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) }.is_ok();
+                    if FocusSessionManager::IsSupported().unwrap_or(false)
+                        && let Ok(manager) = FocusSessionManager::GetDefault()
+                    {
+                        if manager.IsFocusActive().unwrap_or(true) {
+                            true
+                        } else {
+                            self.focus = manager.TryStartFocusSession().ok();
+                            self.focus.is_some()
+                        }
+                    } else {
+                        false
+                    }
+                }
                 "awake" => {
                     self.awake = unsafe {
                         SetThreadExecutionState(
@@ -176,6 +205,12 @@ impl Effects {
 }
 impl Drop for Effects {
     fn drop(&mut self) {
+        if let Some(focus) = self.focus.take() {
+            let _ = focus.End();
+        }
+        if self.runtime {
+            unsafe { RoUninitialize() }
+        }
         if self.awake {
             unsafe {
                 SetThreadExecutionState(ES_CONTINUOUS);

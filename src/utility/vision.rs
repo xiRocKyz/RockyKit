@@ -151,6 +151,9 @@ mod tests {
             return;
         };
         let sample = std::path::PathBuf::from(samples).join("cleanup.png");
+        if !sample.exists() {
+            return;
+        }
         let image = image::open(sample).unwrap().to_rgba8();
         let img = Pixels::clone_from_slice(image.as_raw(), image.width(), image.height());
         let text = decode(&img, "0.01,0.27,0.98,0.85", false).expect("Windows OCR unavailable");

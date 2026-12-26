@@ -99,6 +99,9 @@ export component Workbench inherits Window {
     in property <[GameBinding]> game-quick;
     in property <[HdrChoice]> game-effects;
     in property <[HdrChoice]> game-devices;
+    in property <string> background-target;
+    in property <bool> background-reopen;
+    in property <bool> background-inherited;
     in property <[GameBinding]> game-rules;
     in-out property <string> game-input;
     in property <[string]> cleanup-drives;
@@ -569,9 +572,18 @@ export component Workbench inherits Window {
                         KeyButton {text:"Clear device rules";activated=>{root.action("hdr-guard-clear","");}}
                     }
                     for option in root.game-devices: Toggle {
-                        text:option.name;checked:option.selected;activated=>{root.action("hdr-guard-device",option.id);}
+                        text:option.name+(option.executable!="" ? " · Global" : "");checked:option.selected;enabled:option.executable=="";activated=>{root.action("hdr-guard-device",option.id);}
                     }
                     Label {text:"Previous settings return when you switch away. Auto HDR manages game HDR separately. Available power plans depend on your PC.";wrap:word-wrap;color:Paint.muted;}
+                    Rule {}
+                    Technical {text:"BACKGROUND APPLICATION";color:Paint.accent;}
+                    HorizontalLayout {spacing:8px;
+                        Label {text:root.background-target=="" ? "No app selected in this profile" : (root.background-inherited ? "Global · " : "")+root.background-target;overflow:elide;horizontal-stretch:1;}
+                        KeyButton {text:"Choose app to close…";activated=>{root.action("hdr-guard-close","");}}
+                        if root.background-target!="" && !root.background-inherited: KeyButton {text:"Remove";activated=>{root.action("hdr-guard-unset","");}}
+                    }
+                    if root.background-target!="": Toggle {text:"Reopen after the game exits";checked:root.background-reopen;enabled:!root.background-inherited;activated=>{root.action("hdr-guard-reopen","");}}
+                    Label {text:"Only requests normal window closure. Save work before playing. Relaunch uses the executable without arguments.";wrap:word-wrap;color:Paint.muted;}
                 }
                 if root.page=="system" && root.system-tab=="hdr": VerticalLayout {
                     spacing:Paint.gap;

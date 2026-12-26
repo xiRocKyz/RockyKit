@@ -129,14 +129,33 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 
 #[derive(Default)]
 pub(crate) struct Guard {
+    pub controller: u16,
+    pub close: Option<(String, bool)>,
+    held: u16,
     effects: super::effects::Effects,
     keyboard: HHOOK,
     mouse: HHOOK,
 }
 
 impl Guard {
+    pub fn controller_press(&mut self) -> u16 {
+        use ::windows::Win32::UI::Input::XboxController::*;
+        let mut state = XINPUT_STATE::default();
+        let mask = if unsafe { XInputGetState(0, &mut state) } == 0
+            && state.Gamepad.wButtons.0 & XINPUT_GAMEPAD_BACK.0 != 0
+        {
+            state.Gamepad.wButtons.0 & self.controller
+        } else {
+            0
+        };
+        let pressed = mask & !self.held;
+        self.held = mask;
+        pressed
+    }
     pub fn clear(&mut self) {
-        self.effects = Default::default();
+        self.controller = 0;
+        self.close = None;
+        self.held = 0;
         FILTER.with(|slot| *slot.borrow_mut() = None);
         for handle in [&mut self.keyboard, &mut self.mouse] {
             if !handle.is_null() {
@@ -144,6 +163,7 @@ impl Guard {
                 *handle = null_mut();
             }
         }
+        self.effects = Default::default();
     }
 
     pub fn focus(
@@ -156,6 +176,17 @@ impl Guard {
         let known = std::cell::LazyCell::new(|| known_game(prefs, games, path));
         let mut actions = prefs.game_mode.actions(path, || *known);
         prefs.rules.merge(path, &mut actions);
+        self.close = actions
+            .iter()
+            .find_map(|a| a.strip_prefix("close:"))
+            .map(|p| (p.to_owned(), actions.iter().any(|a| a == "reopen")));
+        use ::windows::Win32::UI::Input::XboxController::*;
+        if actions.iter().any(|a| a == "pad-hdr") {
+            self.controller |= XINPUT_GAMEPAD_Y.0
+        }
+        if actions.iter().any(|a| a == "pad-pause") {
+            self.controller |= XINPUT_GAMEPAD_X.0
+        }
         let applied = self.effects.start(window, &actions, prefs);
         let (global, local) = prefs.game_mode.rules(path, || *known);
         if global.is_empty() && local.is_empty() {

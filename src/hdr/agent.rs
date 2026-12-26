@@ -70,12 +70,14 @@ const GAME_LIBRARY_READY: u32 = WM_APP + 13;
 const GAME_FOCUS: u32 = WM_APP + 14;
 const MODE_LIBRARY_READY: u32 = WM_APP + 15;
 const GUARD_STATUS: u32 = WM_APP + 16;
+const SOURCE_STATUS: u32 = WM_APP + 17;
 const TRAY_ICON: u32 = 1;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1; // shellapi.h combines NIN_SELECT with NINF_KEY.
 const DEBOUNCE: usize = 1;
 const GAME_TIMING: usize = 2;
 const PAUSE_TIMER: usize = 3;
 const NUVIO_PLAYBACK_TIMER: usize = 4;
+const PAD_TIMER: usize = 5;
 const NUVIO_PLAYBACK_INTERVAL_MS: u32 = 1_500;
 const SYNCHRONIZE: u32 = 0x0010_0000;
 const MAX_WATCHES: usize = 32;
@@ -96,6 +98,7 @@ const SWITCH_STEAM: u32 = 23;
 const SWITCH_NUVIO: u32 = 24;
 const SWITCH_GAME: u32 = 25;
 const SWITCH_RULES: u32 = 26;
+const AUDIO_MENU: u32 = 27;
 const FIRST_SITE: u32 = 32;
 const FIRST_MODE: u32 = 48;
 const FIRST_PAUSE: u32 = 56;
@@ -125,6 +128,7 @@ pub enum Status {
 thread_local! {
     static AGENT_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
     static CURRENT_STATUS: Cell<Status> = const { Cell::new(Status::Watching) };
+    static SOURCES:Cell<usize>=const{Cell::new(0)};
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static EVENT_PENDING: Cell<bool> = const { Cell::new(false) };
     static SHORTCUT_MASK: Cell<u8> = const { Cell::new(0) };
@@ -168,6 +172,57 @@ pub fn status() -> Option<Status> {
     })
 }
 
+// Report decisions only. No titles, media locations or process names cross this boundary.
+const GAME: usize = 1;
+const STEAM: usize = 2;
+const TRANSFER: usize = 4;
+const FILE_HDR: usize = 8;
+const LABEL: usize = 16;
+const VIDEO_OVERRIDE: usize = 32;
+const REQUIRE_FULLSCREEN: usize = 64;
+const SDR: usize = 128;
+const UNKNOWN: usize = 256;
+const LAUNCH: usize = 512;
+const DELAY: usize = 1024;
+fn describe(flags: usize) -> String {
+    [
+        (GAME, "Game profile"),
+        (STEAM, "HDR-ready Steam game"),
+        (LAUNCH, "Pre-launch HDR"),
+        (DELAY, "Game delay"),
+        (TRANSFER, "Player HDR signal"),
+        (FILE_HDR, "Local HDR metadata"),
+        (LABEL, "HDR media label"),
+        (VIDEO_OVERRIDE, "Playback override"),
+        (REQUIRE_FULLSCREEN, "Waiting for fullscreen"),
+        (SDR, "SDR detected"),
+        (UNKNOWN, "Video format unknown"),
+    ]
+    .into_iter()
+    .filter_map(|(mask, name)| (flags & mask != 0).then_some(name))
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
+pub(super) fn sources() -> String {
+    let hwnd = window();
+    let mut flags = 0;
+    if hwnd.is_null()
+        || unsafe {
+            SendMessageTimeoutW(
+                hwnd,
+                SOURCE_STATUS,
+                0,
+                0,
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                120,
+                &mut flags,
+            )
+        } == 0
+    {
+        return String::new();
+    }
+    describe(flags)
+}
 pub(super) fn shortcuts_ready() -> bool {
     let hwnd = window();
     let mut mask = 0;
@@ -663,9 +718,12 @@ impl Drop for ProcessWatch {
     }
 }
 
+mod background;
 struct Agent {
+    background: Vec<background::Session>,
     hwnd: HWND,
     guard: super::game_mode::Guard,
+    guard_window: HWND,
     mode_games: Option<Vec<super::InstalledGame>>,
     mode_scan: Option<Receiver<Vec<super::InstalledGame>>>,
     prefs_path: PathBuf,
@@ -697,11 +755,20 @@ struct Agent {
 
 impl Agent {
     fn game_focus(&mut self) {
+        let hwnd = unsafe { GetForegroundWindow() };
+        if !hwnd.is_null() && self.guard_window == hwnd && GUARD_ENABLED.get() {
+            return;
+        }
+        self.guard_window = null_mut();
+        if self.guard.controller != 0 {
+            unsafe {
+                KillTimer(self.hwnd, PAD_TIMER);
+            }
+        }
         self.guard.clear();
         if !GUARD_ENABLED.get() {
             return;
         }
-        let hwnd = unsafe { GetForegroundWindow() };
         if hwnd.is_null() {
             return;
         }
@@ -717,12 +784,27 @@ impl Agent {
         if let Some(path) = executable(handle.as_raw_handle())
             && hwnd == unsafe { GetForegroundWindow() }
         {
+            self.guard_window = hwnd;
             let installed = self.guard.focus(
                 hwnd,
                 &path,
                 &self.prefs,
                 self.mode_games.as_deref().unwrap_or_default(),
             );
+            if let Some((target, reopen)) = self.guard.close.take()
+                && self.background.len() < 8
+                && !self.background.iter().any(|s| s.matches(owner))
+                && let Some(session) =
+                    background::Session::start(self.hwnd, owner, &path, &target, reopen)
+            {
+                self.background.push(session);
+            }
+            if self.guard.controller != 0 {
+                self.guard.controller_press();
+                unsafe {
+                    SetTimer(self.hwnd, PAD_TIMER, 125, None);
+                }
+            }
             let library_failed = self.prefs.game_mode.discover()
                 && self.mode_scan.is_none()
                 && self.mode_games.is_none();
@@ -731,6 +813,7 @@ impl Agent {
     }
 
     fn configure_game_mode(&mut self) {
+        self.guard_window = null_mut();
         let active = !self.stopping && (self.prefs.game_mode.active() || self.prefs.rules.active());
         GUARD_ENABLED.set(active);
         GUARD_FAILED.set(active && self.foreground_hook.is_none());
@@ -1089,6 +1172,8 @@ impl Agent {
     }
 
     fn refresh(&mut self, force: bool) {
+        self.background
+            .retain(|s| self.prefs.game_mode.enabled && !self.stopping && !s.finished());
         let now = Instant::now();
         self.reap(now);
         if !self.tracking() {
@@ -1105,8 +1190,10 @@ impl Agent {
         let mut wanted: BTreeSet<_> = self.after_exit.keys().cloned().collect();
         let mut nuvio_format_unavailable = false;
         let mut watch_nuvio_labels = false;
+        let mut sources = if self.after_exit.is_empty() { 0 } else { DELAY };
         for watch in &mut self.watches {
             if watch.prelaunch {
+                sources |= LAUNCH;
                 continue;
             }
             let game_id = self.prefs.game_id(&watch.path);
@@ -1120,6 +1207,7 @@ impl Agent {
                     return true;
                 }
                 next = Some(next.map_or(start, |other| other.min(start)));
+                sources |= DELAY;
                 false
             }) || automatic_game;
             let visible = visible_window(watch.window, watch.pid);
@@ -1142,6 +1230,7 @@ impl Agent {
                         && (!self.rtx_video || player == Player::Nuvio)
                     {
                         watch.local_probe.resolve(None, decoded, self.hwnd);
+                        sources |= SDR;
                         return false;
                     }
                     let title = if decoded.is_none()
@@ -1185,7 +1274,7 @@ impl Agent {
                         && (!self.prefs.fullscreen_video || fullscreen);
                     watch_nuvio_labels |= check_nuvio_label;
                     nuvio_format_unavailable |= check_nuvio_label && signal.is_none();
-                    player.video_wants_hdr(
+                    let wants = player.video_wants_hdr(
                         signal,
                         if local { "" } else { &title },
                         fullscreen,
@@ -1193,7 +1282,25 @@ impl Agent {
                     ) || self.rtx_video
                         && fullscreen
                         && player != Player::Nuvio
-                        && hdr_win::audio::playing(|pid| pid == watch.pid)
+                        && hdr_win::audio::playing(|pid| pid == watch.pid);
+                    sources |= if wants {
+                        if decoded == Some(true) {
+                            TRANSFER
+                        } else if signal != Some(true) {
+                            VIDEO_OVERRIDE
+                        } else if local {
+                            FILE_HDR
+                        } else {
+                            LABEL
+                        }
+                    } else if self.prefs.fullscreen_video && !fullscreen {
+                        REQUIRE_FULLSCREEN
+                    } else if signal == Some(false) {
+                        SDR
+                    } else {
+                        UNKNOWN
+                    };
+                    wants
                 });
             if (game_id.is_some() || automatic_game || hdr_video) && visible {
                 watch.monitor = monitor
@@ -1202,11 +1309,15 @@ impl Agent {
             }
             if game || hdr_video {
                 if let Some(gdi) = &watch.monitor {
+                    if game {
+                        sources |= if automatic_game { STEAM } else { GAME }
+                    }
                     watch.game_triggered |= game;
                     wanted.insert(gdi.clone());
                 }
             }
         }
+        SOURCES.set(sources);
         if watch_nuvio_labels != self.nuvio_playback_timer {
             self.nuvio_playback_timer = watch_nuvio_labels
                 && unsafe {
@@ -1436,6 +1547,7 @@ impl Agent {
 
     fn command(&mut self, command: u32) {
         match command {
+            AUDIO_MENU => crate::utility::audio::popup(self.hwnd),
             OPEN_SYSTEM => {
                 if let Ok(exe) = std::env::current_exe() {
                     let _ = Command::new(exe).arg("--system").spawn();
@@ -1622,6 +1734,8 @@ fn player_window(process: u32) -> Option<HWND> {
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if msg == STATUS {
         return CURRENT_STATUS.get() as LRESULT;
+    } else if msg == SOURCE_STATUS {
+        return SOURCES.get() as LRESULT;
     } else if msg == GUARD_STATUS {
         return GUARD_FAILED.get() as LRESULT;
     } else if msg == SHORTCUT_STATUS {
@@ -1885,6 +1999,7 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
                 }
             });
         }
+        item(menu, AUDIO_MENU, "Audio devices…", None, true);
         submenu(menu, w!("Preferences"), |menu| {
             item(
                 menu,
@@ -2008,6 +2123,8 @@ pub fn run(path: &Path) -> io::Result<()> {
     let mut agent = Agent {
         hwnd,
         guard: Default::default(),
+        background: Vec::new(),
+        guard_window: null_mut(),
         mode_games: None,
         mode_scan: None,
         prefs_path: path.to_owned(),
@@ -2062,6 +2179,19 @@ pub fn run(path: &Path) -> io::Result<()> {
                 agent.refresh(force);
             }
             WM_TIMER if message.wParam == GAME_TIMING => agent.refresh(true),
+            WM_TIMER
+                if message.wParam == PAD_TIMER
+                    && agent.guard.controller != 0
+                    && agent.guard_window == unsafe { GetForegroundWindow() } =>
+            {
+                use ::windows::Win32::UI::Input::XboxController::*;
+                let pressed = agent.guard.controller_press();
+                if pressed & XINPUT_GAMEPAD_Y.0 != 0 {
+                    agent.command(HOTKEY_HDR)
+                } else if pressed & XINPUT_GAMEPAD_X.0 != 0 {
+                    agent.command(PAUSE)
+                }
+            }
             WM_TIMER if message.wParam == NUVIO_PLAYBACK_TIMER && agent.nuvio_playback_timer => {
                 agent.refresh(false)
             }
@@ -2106,6 +2236,7 @@ pub fn run(path: &Path) -> io::Result<()> {
                 if let Some(games) = agent.mode_scan.as_ref().and_then(|r| r.try_recv().ok()) {
                     agent.mode_scan = None;
                     agent.mode_games = Some(games);
+                    agent.guard_window = null_mut();
                     agent.game_focus();
                 }
             }
@@ -2156,6 +2287,11 @@ mod tests {
     mod nuvio;
     mod players;
 
+    #[test]
+    fn diagnostic_reasons_are_static_and_composable() {
+        assert_eq!(describe(0), "");
+        assert_eq!(describe(STEAM | SDR), "HDR-ready Steam game · SDR detected");
+    }
     #[test]
     fn tray_switches_keep_the_agent_only_while_needed() {
         assert!(window().is_null());

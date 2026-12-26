@@ -203,3 +203,7 @@ Keep Awake and Scheduled Actions use one-shot Workbench timers. A scheduled laun
 ### Screen tools and automation
 
 Screen Colour Picker and Text Extractor share an on-demand primary display capture. The Workbench minimizes before capture and releases its preview on navigation. Automation uses the tray foreground hook. Up to 32 executable rules can keep the screen awake, pin windows or apply temporary input, power, audio and display choices. Game rules take priority over matching actions. The Automation switch is in tray Preferences.
+
+### Windows verification
+
+All 95 release-mode tests passed on Windows including optional fixtures, temporary batch rename cases, native audio and display enumeration, and Windows OCR on a generated Cleanup preview. The tray now offers direct audio routing and the HDR status reports signal categories without file names. Game profiles can request Windows Focus, check two optional XInput chords, and ask a selected background app to close and optionally reopen. No system shutdown, background app closure, hardware switching or controller presses were exercised on the user's desktop.

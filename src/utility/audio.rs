@@ -167,6 +167,59 @@ impl Drop for Restore {
         }
     }
 }
+pub(crate) fn popup(owner: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::{Foundation::POINT, UI::WindowsAndMessaging::*};
+    let devices = list();
+    unsafe {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return;
+        }
+        if devices.rows.is_empty() {
+            AppendMenuW(menu, MF_GRAYED, 0, windows_sys::w!("No active devices"));
+        }
+        for (i, r) in devices.rows.iter().enumerate() {
+            let caption = format!("{} · {}", r.detail, r.title.replace('&', "&&"));
+            let name = caption.encode_utf16().chain([0]).collect::<Vec<_>>();
+            AppendMenuW(
+                menu,
+                MF_STRING
+                    | if r.button.is_empty() {
+                        MF_CHECKED | MF_GRAYED
+                    } else {
+                        0
+                    },
+                i + 1,
+                name.as_ptr(),
+            );
+        }
+        let mut pt = POINT::default();
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(owner);
+        let item = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+            pt.x,
+            pt.y,
+            0,
+            owner,
+            std::ptr::null(),
+        );
+        DestroyMenu(menu);
+        PostMessageW(owner, WM_NULL, 0, 0);
+        if let Some(row) = devices.rows.get(item.wrapping_sub(1) as usize) {
+            let _com = Apartment::open();
+            if !set(&row.key) {
+                MessageBoxW(
+                    owner,
+                    windows_sys::w!("Windows did not accept the audio change."),
+                    windows_sys::w!("RockyKit"),
+                    MB_ICONWARNING,
+                );
+            }
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     #[test]
