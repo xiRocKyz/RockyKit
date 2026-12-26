@@ -3,6 +3,7 @@ use super::{
     Action, Mode, Ownership, Player, Preferences, StreamingSite, display, library,
     signal::Listener, startup,
 };
+use crate::utility::events;
 use hdr_core::shortcut::{Modifiers, Shortcut};
 use std::{
     cell::Cell,
@@ -723,6 +724,8 @@ struct Agent {
     background: Vec<background::Session>,
     hwnd: HWND,
     guard: super::game_mode::Guard,
+    events: events::Events,
+    deferred_power: bool,
     guard_window: HWND,
     mode_games: Option<Vec<super::InstalledGame>>,
     mode_scan: Option<Receiver<Vec<super::InstalledGame>>>,
@@ -766,6 +769,11 @@ impl Agent {
             }
         }
         self.guard.clear();
+        if self.deferred_power {
+            self.deferred_power = false;
+            self.events
+                .power(!self.stopping && self.prefs.rules.enabled && self.prefs.rules.battery);
+        }
         if !GUARD_ENABLED.get() {
             return;
         }
@@ -949,6 +957,12 @@ impl Agent {
         } else {
             self.foreground_hook = None;
         }
+        if self.guard.controller != 0 {
+            unsafe { KillTimer(self.hwnd, PAD_TIMER) };
+        }
+        self.guard.clear();
+        self.events
+            .configure(self.hwnd, &self.prefs.rules, self.stopping, TRAY_ICON);
         self.configure_game_mode();
         if self.tracking() {
             if self.show_hook.is_none() {
@@ -1751,6 +1765,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         unsafe { PostMessageW(hwnd, TRAY_COMMAND, w & 0xffff, 0) };
         return 0;
     }
+    if msg == WM_POWERBROADCAST && matches!(w, 7 | 10 | 18) {
+        unsafe {
+            PostMessageW(hwnd, events::BATTERY, 0, 0);
+        }
+    }
     if msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE
         || msg == WM_DEVICECHANGE && w == 7 // DBT_DEVNODES_CHANGED
         || msg == WM_POWERBROADCAST && matches!(w, 7 | 18)
@@ -2123,6 +2142,8 @@ pub fn run(path: &Path) -> io::Result<()> {
     let mut agent = Agent {
         hwnd,
         guard: Default::default(),
+        events: Default::default(),
+        deferred_power: false,
         background: Vec::new(),
         guard_window: null_mut(),
         mode_games: None,
@@ -2223,6 +2244,19 @@ pub fn run(path: &Path) -> io::Result<()> {
                         agent.schedule(false);
                     }
                 }
+            }
+            events::UNPLUG => agent.events.pause(),
+            events::BATTERY => {
+                if agent.guard.temporary_power() {
+                    agent.deferred_power = true;
+                } else {
+                    agent.events.power(
+                        !agent.stopping && agent.prefs.rules.enabled && agent.prefs.rules.battery,
+                    );
+                }
+            }
+            WM_TIMER if message.wParam == events::STORAGE_TIMER => {
+                agent.events.storage(hwnd, TRAY_ICON)
             }
             RELOAD => agent.reload_settings(),
             GAME_LIBRARY_READY => agent.game_library_ready(),

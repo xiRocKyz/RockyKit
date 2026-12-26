@@ -10,6 +10,10 @@ use std::path::Path;
 #[serde(default)]
 pub(crate) struct Rules {
     pub enabled: bool,
+    pub storage: bool,
+    pub battery: bool,
+    pub headphones: String,
+    output_name: String,
     entries: Vec<Rule>,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -31,12 +35,24 @@ fn channel(action: &str) -> &str {
 }
 impl Rules {
     pub(crate) fn empty(&self) -> bool {
-        !self.enabled && self.entries.is_empty()
+        !self.enabled
+            && self.entries.is_empty()
+            && !self.storage
+            && !self.battery
+            && self.headphones.is_empty()
     }
     pub(crate) fn active(&self) -> bool {
         self.enabled && !self.entries.is_empty()
     }
     pub(crate) fn validate(&mut self) {
+        if self.headphones.len() > 512
+            || self.headphones.contains('\0')
+            || self.output_name.len() > 512
+            || self.headphones.is_empty()
+        {
+            self.headphones.clear();
+            self.output_name.clear();
+        }
         self.entries.retain(|r| {
             hdr::valid_game(&r.exe)
                 && r.title.len() <= 512
@@ -69,6 +85,9 @@ impl Rules {
     }
     fn list(&self, ui: &Workbench) {
         ui.set_rules_enabled(self.enabled);
+        ui.set_rule_storage(self.storage);
+        ui.set_rule_battery(self.battery);
+        ui.set_rule_output(self.output_name.as_str().into());
         let rows = self
             .entries
             .iter()
@@ -125,6 +144,31 @@ pub(super) fn edit(ui: &Workbench, action: &str, value: &str) {
             rules.list(ui);
             return;
         }
+        "extra" => match value {
+            "battery" => rules.battery = !rules.battery,
+            "storage" => rules.storage = !rules.storage,
+            "off" => {
+                rules.output_name.clear();
+                rules.headphones.clear();
+            }
+            _ => {
+                let Some(option) = value
+                    .parse()
+                    .ok()
+                    .and_then(|i| ui.get_rule_choices().row_data(i))
+                else {
+                    return;
+                };
+                let Some(output) = option.id.strip_prefix("out:") else {
+                    ui.set_util_status(
+                        "Select an Output in the list before assigning a disconnect rule.".into(),
+                    );
+                    return;
+                };
+                rules.headphones = output.into();
+                rules.output_name = option.name.to_string();
+            }
+        },
         "toggle" => rules.enabled = !rules.enabled,
         "remove" => {
             let Some(row) = value
@@ -187,6 +231,24 @@ pub(super) fn edit(ui: &Workbench, action: &str, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn event_rules_preserve_old_settings_without_enabling_hooks() {
+        let old: Rules = serde_json::from_str(r#"{"enabled":false,"entries":[]}"#).unwrap();
+        assert!(old.empty());
+        let mut event = Rules {
+            enabled: true,
+            battery: true,
+            storage: true,
+            headphones: "output-id".into(),
+            ..Default::default()
+        };
+        assert!(!event.active());
+        event.enabled = false;
+        assert!(!event.empty());
+        event.headphones = "x".repeat(513);
+        event.validate();
+        assert!(event.headphones.is_empty());
+    }
     #[test]
     fn app_rules_are_opt_in_and_game_overrides_win() {
         let mut rules = Rules::default();

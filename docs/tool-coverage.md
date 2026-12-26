@@ -296,3 +296,7 @@ Video Compressor estimates a target size. Video Converter offers software codecs
 ### Screen Recorder
 
 On-demand desktop MP4 recording uses the optional FFmpeg component. Audio defaults off. Windows shared-mode capture can include the default microphone, system audio or both. Stop and save before leaving the tool. Temporary tracks are released on cancel. Recording stops at 30 minutes or 8 GiB.
+
+### Device and power automation
+
+Automation can pause the Windows media session on a selected output disconnect, warn once under 10 GiB on the system drive and use Power saver on battery. Each rule is opt-in. Device and power rules use Windows events. The storage check runs every five minutes only when enabled. Hardware information reuses two WMI connections per snapshot. All 107 Windows tests passed with synthetic recording tracks and media conversion fixtures.

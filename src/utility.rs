@@ -3,6 +3,7 @@ pub(crate) mod audio;
 pub(crate) mod automation;
 mod data;
 pub(crate) mod desktop;
+pub(crate) mod events;
 mod files;
 mod info;
 pub(crate) mod layouts;
@@ -172,8 +173,10 @@ impl Session {
             "util-sync" => ("0", "1"),
             _ => ("", ""),
         };
-        ui.set_util_text(defaults.0.into());
-        ui.set_util_find(defaults.1.into());
+        if !defaults.0.is_empty() {
+            ui.set_util_text(defaults.0.into());
+            ui.set_util_find(defaults.1.into());
+        }
         if id == "util-bulk" {
             ui.set_util_text("1920".into());
             ui.set_util_find("85".into());
@@ -298,7 +301,9 @@ impl Session {
                 return Report::message("Cannot read file.");
             }
             if !bytes.contains(&0)
-                && let Ok(_) = std::str::from_utf8(&bytes[..bytes.len().saturating_sub(3)])
+                && std::str::from_utf8(&bytes)
+                    .err()
+                    .is_none_or(|e| e.error_len().is_none())
             {
                 return Report::message(&String::from_utf8_lossy(&bytes));
             }
@@ -443,6 +448,7 @@ impl Session {
             }
             "util-rule-add" => automation::edit(ui, "add", value),
             "util-windows" => applications::windows(id == "util-startup"),
+            "util-rule-extra" => automation::edit(ui, "extra", value),
             "util-rule-toggle" => automation::edit(ui, "toggle", ""),
             "util-capture" => {
                 ui.set_util_image(Default::default());

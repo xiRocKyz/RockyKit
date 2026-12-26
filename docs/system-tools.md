@@ -19,6 +19,38 @@ Pick a tool from the drop-down. All processing is local.
 | Screen Colour Picker | Start capture. After RockyKit minimizes, the primary screen is captured once. Click a preview pixel for hex and RGB. This samples the desktop image and is unsuitable for HDR calibration. |
 | Text Extractor | Drag a rectangle in the snapshot and copy the recognized text. Requires a Windows OCR language. Screen tools share a 10 megapixel ceiling. Discard clears the snapshot and results. |
 | Automation | Choose a temporary action and select an app executable. Enable Automation here or under tray Preferences. Rules follow the foreground window. Up to 32 rules are supported. |
+| Startup Manager | Disable or restore a sign-in entry from your user Run key. RockyKit keeps its original command in a separate registry key until you restore it. Use Windows startup settings for machine-wide and packaged apps. |
+| System Information | Refresh for a Windows hardware snapshot. Thermal zones and battery health depend on firmware and access to Windows providers. |
+| Uninstaller | Filter desktop registrations by name. Review possible folders and check the registered uninstaller before confirming it. Windows Apps handles packaged apps. Shared folders are left in place. |
+| Folder Comparison | Pick two directories. RockyKit checks relative paths, sizes and SHA-256 for equal-size files. Each directory tree is limited to 50,000 entries and 32 levels. |
+| File Checksum | Select SHA-256 or SHA-512. Optionally enter an expected digest before choosing a file. |
+| Bulk Image Processing | Choose the destination format, maximum edge and optional watermark. Select up to 250 images. Output names end in -export. Existing files are skipped. JPEG quality applies only to JPEG. |
+| Clipboard Manager | Enable history and copy text as usual. Pin entries to keep them in the 20-item history. Copy plain places plain text on the Windows clipboard. Turning off history or closing the Workbench clears the in-memory history. Avoid copying secrets while enabled. |
+| Always on Top | Enable Ctrl+Alt+T. Press it in the foreground window to pin or unpin that window. Disabling the shortcut releases RockyKit’s pins. |
+| Quick Preview | Choose a file or enable Ctrl+Alt+Space for one selected file in Explorer. Shows a still image, up to 32 KiB of text or a small binary sample. |
+| Window Layouts | Save up to eight arrangements of 48 visible, non-minimized windows each. Windows match by executable name and class in stacking order. Restore after opening the same applications. Automation can temporarily place one focused app. |
+
+### Media
+
+Video, animation, audio and recording tools use the optional FFmpeg component. Jobs process local files and preserve existing destinations. Cancel or leave the utility to discard a pending export. Subtitle timing and similar-image matching run natively.
+
+| Tool | How to use it |
+| --- | --- |
+| Video Compressor | Set a target in whole MiB. Video bitrate is estimated from duration after allowing for audio and container overhead. Actual size can vary. |
+| Video Converter | Choose H.264 MP4, HEVC MKV or VP9 WebM. NVIDIA, Intel and AMD options use hardware H.264 encoders when supported. Video exports keep the first video and optional first audio stream. |
+| Video Cropper and Resizer | Enter even x, y, width and height values separated by commas. An optional output width resizes the crop proportionally. |
+| Screen Recorder | Choose 15 or 30 fps and optionally record the default microphone, system output or both. The recording includes the entire desktop. **Stop and save before leaving** or the recording is discarded. Allow free space for temporary audio and video. Capture stops after 30 minutes or around 8 GiB. |
+| Subtitle Synchronization | Open an SRT or WebVTT file up to 8 MiB. Adjust the offset by 100 ms or enter milliseconds. Set a scale such as 1000/1001 for drift. Preview the first 200 cues, then export all valid cues. Cues ending before time zero are dropped. |
+| HDR to SDR | Choose Hable, Reinhard or Mobius to map tagged HDR video to BT.709. This file conversion is independent of the Auto HDR display switch. |
+| Animated WebP and GIF Optimizer | Choose an animated WebP or GIF, width and frame rate. Export the first two minutes to either format. |
+| Audio Noise Reduction | Apply 1–30 dB of noise reduction to the first audio track. Export WAV or FLAC. |
+| Media Duplicate Detection | Scan a folder with up to 50,000 entries. Up to 1,000 media files are compared using small image samples, two video frames or short audio energy samples. Similar scenes or sounds can match by coincidence. Check each group manually. Use Duplicate Finder for exact matches. |
+
+### Automation
+
+Enable Automation to run app and device rules. To pause media when headphones disconnect, choose the playback output from the list and click **Pause on disconnect**. This needs a Windows media session that accepts pause requests. The battery rule uses the Windows Power saver plan when available and restores the previous plan on AC power if it still owns the change. The storage warning checks free space on the system drive every five minutes while enabled. It notifies once below 10 GiB until space recovers.
+
+### Scan limits and game actions
 
 Storage scans skip reparse points and offline placeholders. Scans stop at 500,000 entries and descend up to 32 levels. Duplicate scans stop at 80,000 candidates or 12 MiB of path names and show up to 500 matched files. Narrow the folder to inspect more results. The timers persist across navigation and stop when the Workbench closes.
 

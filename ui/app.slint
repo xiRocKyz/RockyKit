@@ -91,6 +91,9 @@ export component Workbench inherits Window {
     in property <string> awake-label;
     in property <string> schedule-label;
     in property <bool> rules-enabled;
+    in property <bool> rule-storage;
+    in property <bool> rule-battery;
+    in property <string> rule-output;
     in property <[HdrChoice]> rule-choices;
     in property <[string]> rule-names;
     in property <[UtilityRow]> util-rows;
@@ -408,6 +411,12 @@ export component Workbench inherits Window {
                             rule-picker := ComboBox {model:root.rule-names;horizontal-stretch:1;}
                             KeyButton {text:"Choose app…";primary:true;activated=>{root.action("util-rule-add",""+rule-picker.current-index);}}
                         }
+                        HorizontalLayout {spacing:8px;
+                            Label {horizontal-stretch:1;overflow:elide;text:root.rule-output=="" ? "Select headphones from Output options above" : root.rule-output;}
+                            KeyButton {text:root.rule-output=="" ? "Pause on disconnect" : "Remove pause rule";activated=>{root.action("util-rule-extra",root.rule-output=="" ? ""+rule-picker.current-index : "off");}}
+                        }
+                        Toggle {text:"Notify when the system drive has less than 10 GiB free";checked:root.rule-storage;activated=>{root.action("util-rule-extra","storage");}}
+                        Toggle {text:"Use Power saver on battery when available";checked:root.rule-battery;activated=>{root.action("util-rule-extra","battery");}}
                     }
                     if root.util-id=="util-info" || root.util-id=="util-startup" || root.util-id=="util-apps": HorizontalLayout {
                         spacing:10px;

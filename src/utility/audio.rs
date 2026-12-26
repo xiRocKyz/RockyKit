@@ -56,7 +56,7 @@ fn name(d: &IMMDevice) -> Option<String> {
         label
     }
 }
-fn devices() -> Option<IMMDeviceEnumerator> {
+pub(super) fn devices() -> Option<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).ok() }
 }
 fn current(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Option<String> {

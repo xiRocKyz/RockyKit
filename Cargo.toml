@@ -34,7 +34,7 @@ csv = "1.4.0"
 windows-core = "0.62.2"
 windows = {version="0.62.2", features=[
     "Win32_Media_Audio","Win32_System_Com_StructuredStorage","Win32_System_Variant",
-    "Win32_UI_Shell_PropertiesSystem","Media_Ocr","Globalization","Graphics_Imaging",
+    "Win32_UI_Shell_PropertiesSystem","Media_Ocr","Media_Control","Globalization","Graphics_Imaging",
     "Storage_Streams","Security_Cryptography","Win32_System_WinRT","UI_Shell",
     "Win32_UI_Input_XboxController","Win32_System_Wmi","Win32_System_Ole",
     "Win32_UI_Shell_Common","Win32_System_LibraryLoader","Win32_Media_Multimedia",

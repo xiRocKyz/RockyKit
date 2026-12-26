@@ -8,21 +8,40 @@ use windows::{
     Win32::System::{Com::*, Variant::*, Wmi::*},
     core::{BSTR, HSTRING},
 };
+fn connect(locator: &IWbemLocator, ns: &str) -> Option<IWbemServices> {
+    unsafe {
+        let none = BSTR::default();
+        let service = locator
+            .ConnectServer(&BSTR::from(ns), &none, &none, &none, 0, &none, None)
+            .ok()?;
+        // Use local Windows authentication and the caller's identity for provider access.
+        const WINNT: u32 = 10;
+        CoSetProxyBlanket(
+            &service,
+            WINNT,
+            0,
+            windows::core::PCWSTR::null(),
+            RPC_C_AUTHN_LEVEL_CALL,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+            None,
+            EOAC_NONE,
+        )
+        .ok()?;
+        Some(service)
+    }
+}
 fn query(
-    locator: &IWbemLocator,
-    ns: &str,
+    service: Option<&IWbemServices>,
     class: &str,
     fields: &[&str],
     stop: &AtomicBool,
 ) -> Vec<Vec<String>> {
     let mut rows = vec![];
+    if stop.load(Ordering::Relaxed) {
+        return rows;
+    }
+    let Some(service) = service else { return rows };
     unsafe {
-        let none = BSTR::default();
-        let Ok(service) =
-            locator.ConnectServer(&BSTR::from(ns), &none, &none, &none, 0, &none, None)
-        else {
-            return rows;
-        };
         let stmt = format!("SELECT {} FROM {class}", fields.join(","));
         let Ok(list) = service.ExecQuery(
             &BSTR::from("WQL"),
@@ -87,7 +106,10 @@ pub(super) fn report(stop: &AtomicBool) -> Report {
             ..Default::default()
         })
     };
-    let get = |class: &str, fields: &[&str]| query(&locator, r"ROOT\CIMV2", class, fields, stop);
+    let Some(cim) = connect(&locator, r"ROOT\CIMV2") else {
+        return Report::message("Windows hardware provider unavailable.");
+    };
+    let get = |class: &str, fields: &[&str]| query(Some(&cim), class, fields, stop);
     let size = |s: &str| s.parse().map(bytes).unwrap_or_default();
     for v in get(
         "Win32_OperatingSystem",
@@ -133,7 +155,8 @@ pub(super) fn report(stop: &AtomicBool) -> Report {
             )
         }
     }
-    let sensor = |class: &str, fields: &[&str]| query(&locator, r"ROOT\WMI", class, fields, stop);
+    let sensors = connect(&locator, r"ROOT\WMI");
+    let sensor = |class: &str, fields: &[&str]| query(sensors.as_ref(), class, fields, stop);
     let mut reported = false;
     for v in sensor("MSAcpi_ThermalZoneTemperature", &["CurrentTemperature"]) {
         if let Ok(n) = v[0].parse::<u32>()
@@ -197,11 +220,21 @@ mod tests {
     #[test]
     #[ignore = "read-only Windows hardware inventory"]
     fn system_snapshot() {
+        let report = super::report(&false.into());
         assert!(
-            super::report(&false.into())
+            report
                 .rows
                 .iter()
-                .any(|r| r.title == "Processor")
-        )
+                .any(|r| r.title == "Processor" && !r.detail.is_empty()),
+            "{} · {} rows",
+            report.summary,
+            report.rows.len()
+        );
+        assert!(
+            report
+                .rows
+                .iter()
+                .any(|r| r.title == "Windows" && !r.detail.is_empty())
+        );
     }
 }

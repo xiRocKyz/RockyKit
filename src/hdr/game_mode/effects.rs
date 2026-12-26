@@ -42,7 +42,7 @@ pub(super) struct Effects {
     clip: Option<RECT>,
     mouse: Option<[i32; 3]>,
     speed: Option<u32>,
-    power: Option<GUID>,
+    pub(super) power: Option<GUID>,
 }
 
 fn plan() -> Option<GUID> {

@@ -138,6 +138,9 @@ pub(crate) struct Guard {
 }
 
 impl Guard {
+    pub(crate) fn temporary_power(&self) -> bool {
+        self.effects.power.is_some()
+    }
     pub fn controller_press(&mut self) -> u16 {
         use ::windows::Win32::UI::Input::XboxController::*;
         let mut state = XINPUT_STATE::default();
