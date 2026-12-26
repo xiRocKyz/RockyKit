@@ -16,7 +16,7 @@ use windows::{
 };
 use windows_sys::Win32::{Storage::FileSystem::*, System::WindowsProgramming::DRIVE_FIXED};
 
-pub(super) fn local_file(path: &Path) -> bool {
+pub(in crate::utility) fn local_file(path: &Path) -> bool {
     let Some(s) = path.to_str() else { return false };
     let [letter, b':', b'\\', rest @ ..] = s.as_bytes() else {
         return false;
@@ -70,7 +70,7 @@ fn identity(file: &File) -> Option<(u32, u32, u32)> {
     ))
 }
 
-pub(super) fn one(path: &Path, selected: &File, stop: &AtomicBool) -> Result<()> {
+pub(in crate::utility) fn one(path: &Path, selected: &File, stop: &AtomicBool) -> Result<()> {
     let _com = audio::Apartment::open();
     let done = Arc::new(AtomicBool::new(false));
     let sink: IFileOperationProgressSink = RecycleOnly {

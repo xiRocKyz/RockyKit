@@ -39,7 +39,7 @@ pub const UTILITY_GROUPS: &[(&str, &[Action])] = &[
             (
                 "util-apps",
                 "Uninstaller",
-                "system applications remove installed software leftovers",
+                "system applications remove installed software scan leftovers files folders registry entries keys values recycle",
             ),
         ],
     ),

@@ -1,8 +1,9 @@
+mod leftovers;
 use super::{Report, Row, confirm};
+pub(super) use leftovers::Review;
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
-    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
     ptr::{null, null_mut},
@@ -10,7 +11,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::LocalFree,
-    Storage::FileSystem::{FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT, GetDriveTypeW},
+    Storage::FileSystem::GetDriveTypeW,
     System::{Registry::*, WindowsProgramming::DRIVE_FIXED},
     UI::Shell::{CommandLineToArgvW, ShellExecuteW},
 };
@@ -163,15 +164,7 @@ pub(super) fn list(startup: bool, filter: &str, stop: &AtomicBool) -> Report {
             ("Machine", HKEY_LOCAL_MACHINE, RUN),
         ]
     } else {
-        [
-            ("User", HKEY_CURRENT_USER, UNINSTALL),
-            ("Machine", HKEY_LOCAL_MACHINE, UNINSTALL),
-            (
-                "32-bit",
-                HKEY_LOCAL_MACHINE,
-                r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-            ),
-        ]
+        PACKAGES
     } {
         let Some(parent) = Key::open(hive, path) else {
             continue;
@@ -314,154 +307,26 @@ pub(super) fn switch(name: &str, action: &str) -> bool {
         &format!("{action} the sign-in entry “{name}”?"),
     ) && move_value(name, action == "Restore")
 }
-fn package(key: &str) -> Option<Key> {
+const PACKAGES: [(&str, HKEY, &str); 3] = [
+    ("User", HKEY_CURRENT_USER, UNINSTALL),
+    ("Machine", HKEY_LOCAL_MACHINE, UNINSTALL),
+    (
+        "32-bit",
+        HKEY_LOCAL_MACHINE,
+        r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+    ),
+];
+fn registration(key: &str) -> Option<(HKEY, String)> {
     let (scope, name) = key.split_once('|')?;
-    if name.contains('\\') || name.is_empty() {
+    if name.is_empty() || name.contains(['\\', '\0']) {
         return None;
     }
-    let base = if scope == "32-bit" {
-        r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
-    } else {
-        UNINSTALL
-    };
-    Key::open(
-        if scope == "User" {
-            HKEY_CURRENT_USER
-        } else {
-            HKEY_LOCAL_MACHINE
-        },
-        &format!(r"{base}\{name}"),
-    )
+    let (_, hive, base) = PACKAGES.iter().find(|p| p.0 == scope)?;
+    Some((*hive, format!(r"{base}\{name}")))
 }
-// Keep the candidate locations in this utility's draft. The uninstall key
-// normally disappears as soon as the registered uninstaller completes.
-#[derive(Default)]
-pub(super) struct Review {
-    key: String,
-    title: String,
-    folders: Vec<PathBuf>,
-}
-fn app_directory(p: &Path) -> bool {
-    if !on_fixed_drive(p)
-        || p.components().count() < 3
-        || p.components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return false;
-    }
-    if [
-        "SystemRoot",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramData",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-    ]
-    .iter()
-    .filter_map(std::env::var_os)
-    .any(|var| {
-        p.to_string_lossy()
-            .trim_end_matches(['\\', '/'])
-            .eq_ignore_ascii_case(&var.to_string_lossy())
-    }) {
-        return false;
-    }
-    std::fs::symlink_metadata(p).is_ok_and(|m| {
-        m.is_dir()
-            && m.file_attributes() & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) == 0
-    })
-}
-impl Review {
-    pub(super) fn open(&mut self, key: &str) -> Report {
-        let Some(k) = package(key) else {
-            return Report::message("This entry is no longer installed. Refresh the list.");
-        };
-        let title = k.read("DisplayName");
-        let mut folders = vec![PathBuf::from(
-            k.read("InstallLocation").trim().trim_matches('"'),
-        )];
-        if !title.is_empty()
-            && !title.contains(['\\', '/', ':'])
-            && !matches!(title.as_str(), "." | "..")
-        {
-            for var in ["LOCALAPPDATA", "APPDATA", "ProgramData"] {
-                if let Some(path) = std::env::var_os(var) {
-                    let path = PathBuf::from(path).join(&title);
-                    if !folders.contains(&path) {
-                        folders.push(path)
-                    }
-                }
-            }
-        }
-        *self = Self {
-            key: key.to_owned(),
-            title,
-            folders,
-        };
-        self.show(true, false)
-    }
-    pub(super) fn refresh(&self) -> Report {
-        if self.key.is_empty() {
-            return Report::message("Choose Review beside an application first.");
-        }
-        let registered = package(&self.key).is_some_and(|k| k.read("DisplayName") == self.title);
-        self.show(registered, true)
-    }
-    fn show(&self, registered: bool, rechecked: bool) -> Report {
-        let mut rows = vec![Row {
-            title: self.title.clone(),
-            detail: if registered {
-                "Registration found. Check folders after uninstall."
-            } else {
-                "Original desktop registration no longer found."
-            }
-            .into(),
-            button: "Recheck".into(),
-            ..Default::default()
-        }];
-        if registered {
-            rows.push(Row {
-                title: "Registered uninstaller".into(),
-                key: self.key.clone(),
-                detail: "Review the command before launching it.".into(),
-                button: "Uninstall…".into(),
-                ..Default::default()
-            });
-        }
-        let mut count = 0;
-        for path in self.folders.iter().filter(|p| app_directory(p)) {
-            count += 1;
-            let mut row = Row::file("Possible app folder".into(), path, 0);
-            row.value.clear();
-            rows.push(row);
-            if rechecked && let Ok(entries) = std::fs::read_dir(path) {
-                for entry in entries.take(16).flatten() {
-                    if let Ok(m) = entry.metadata()
-                        && m.is_file()
-                        && m.file_attributes()
-                            & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE)
-                            == 0
-                    {
-                        rows.push(Row::file(
-                            entry.file_name().to_string_lossy().into_owned(),
-                            &entry.path(),
-                            m.len(),
-                        ));
-                    }
-                }
-            }
-        }
-        let summary = if rechecked {
-            format!(
-                "{count} possible folders · first 16 entries per folder checked. Review shared files in Explorer."
-            )
-        } else {
-            "Choose Recheck after uninstalling to inspect remaining files. No folders are deleted."
-                .into()
-        };
-        Report { summary, rows }
-    }
+fn package(key: &str) -> Option<Key> {
+    let (hive, path) = registration(key)?;
+    Key::open(hive, &path)
 }
 fn parse_uninstall(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     if raw.trim().is_empty() || raw.len() > 8192 {
@@ -527,13 +392,15 @@ fn parse_uninstall(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     }
     Some((path.to_owned(), args.to_vec()))
 }
-pub(super) fn uninstall(key: &str) -> &'static str {
+pub(super) fn uninstall(key: &str) -> Result<std::process::Child, &'static str> {
     let Some(k) = package(key) else {
-        return "This registration has disappeared.";
+        return Err("This registration has disappeared.");
     };
     let raw = k.read("UninstallString");
     let Some((path, args)) = parse_uninstall(&raw).filter(|(p, _)| p.is_file()) else {
-        return "Use Windows Apps for this entry. There is no supported direct uninstall command.";
+        return Err(
+            "Use Windows Apps for this entry. There is no supported direct uninstall command.",
+        );
     };
     if !confirm(
         "Uninstall application",
@@ -544,13 +411,9 @@ pub(super) fn uninstall(key: &str) -> &'static str {
             args.join(" ")
         ),
     ) {
-        return "Cancelled.";
+        return Err("Cancelled.");
     }
-    if Command::new(path).args(args).spawn().is_ok() {
-        "Uninstaller started. Review the suggested folders after it finishes."
-    } else {
-        "Could not start this uninstaller. Use Windows Apps if administrator rights are needed."
-    }
+    Command::new(path).args(args).spawn().map_err(|_|"Could not start this uninstaller. Use Windows Apps if administrator rights are needed.")
 }
 #[cfg(test)]
 mod tests {
@@ -588,21 +451,6 @@ mod tests {
         assert!(report.rows[0].detail.contains("duplicate"));
         assert!(report.rows[2].detail.contains("missing"));
         assert!(report.rows.iter().all(|r| !r.detail.contains("private")));
-    }
-    #[test]
-    fn recheck_keeps_the_folder_after_registration_disappears() {
-        let directory = tempfile::tempdir().unwrap();
-        let file = directory.path().join("leftover.txt");
-        std::fs::write(&file, b"sample").unwrap();
-        let review = Review {
-            key: "no registered app".into(),
-            title: "Sample".into(),
-            folders: vec![directory.path().to_path_buf()],
-        };
-        let report = review.refresh();
-        assert!(report.rows.iter().any(|r| r.title == "leftover.txt"));
-        assert!(!report.rows.iter().any(|r| r.button == "Uninstall…"));
-        assert!(file.exists());
     }
     #[test]
     fn validates_without_running_commands() {

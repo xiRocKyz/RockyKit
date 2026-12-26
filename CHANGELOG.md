@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — Windows utilities
+
+- Added 18 grouped System utilities, including storage analysis, duplicate detection, desktop capture, startup management and an Uninstaller with selective leftover cleanup.
+- Added Cleanup and Game Mode, including global and per-game input rules.
+- Moved 12 media, image and file utilities into Workbench for a total of 101 tools on Windows. Use Ctrl+U for Utilities and Ctrl+K to search everywhere.
+- Improved tray navigation and reduced tray memory use and repeated playback work.
+- Added desktop and device automation, audio switching, display profiles and additional HDR diagnostics.
+
 ## 0.3.0 — Ridgeline
 
 - Redesigned all 89 native tools with a searchable library, activity strip, compact mode, custom icons, colour options and keyboard navigation.

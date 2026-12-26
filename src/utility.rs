@@ -66,6 +66,7 @@ impl Report {
         }
     }
     fn show(self, ui: &Workbench) {
+        ui.set_leftover_selected(0);
         ui.set_util_status(self.summary.into());
         ui.set_util_rows(ModelRc::new(VecModel::from(
             self.rows
@@ -77,6 +78,7 @@ impl Report {
                     bar: r.bar,
                     button: r.button.into(),
                     key: r.key.into(),
+                    selected: false,
                 })
                 .collect::<Vec<_>>(),
         )));
@@ -316,6 +318,8 @@ impl Session {
     }
     pub fn leave(&mut self, ui: &Workbench) {
         *self = Self::default();
+        ui.set_leftover_selected(0);
+        ui.set_review_name("".into());
         ui.set_inspecting(false);
         ui.set_util_busy(false);
         ui.set_util_preview(false);
@@ -370,7 +374,7 @@ impl Session {
             "util-layouts"=>"Save open window positions by application. Reopen the same apps before restoring. Multiple windows match in stacking order.",
             "util-startup"=>"Review sign-in entries and check flagged commands. Disable or restore your own entries here. Windows manages machine-wide and packaged apps.",
             "util-info"=>"Read hardware and storage information from Windows. Temperature and battery details depend on the sensors available.",
-            "util-apps"=>"Review installed desktop applications and possible leftover folders. Use Windows Apps for packaged software.",
+            "util-apps"=>"Choose Review to uninstall a desktop app. Check remaining files, folders and registry entries before removing anything.",
             "util-rules"=>"Enable Automation for app and device rules. App actions follow focus unless marked as running. Video rules use Windows media sessions and Auto HDR signals.",
             "util-ocr"=>"Move the pointer to the display to capture, then drag over text in the preview. Windows OCR runs locally.",
             "util-color"=>"Move the pointer to the display to capture, then click a pixel in the preview for its RGB and hex values.",
@@ -404,6 +408,7 @@ impl Session {
         self.cancel();
         let stop = Arc::new(AtomicBool::new(false));
         self.stop = Some(stop.clone());
+        ui.set_leftover_selected(0);
         ui.set_util_busy(true);
         ui.set_util_rows(ModelRc::default());
         ui.set_util_status("Working…".into());
@@ -698,7 +703,27 @@ impl Session {
                     }
                 })
             }
-            "util-recheck" => self.review.refresh().show(ui),
+            "util-recheck" if id == "util-apps" => {
+                let job = self.review.job(None, vec![]);
+                self.worker(ui, job);
+            }
+            "util-extra-folder" if id == "util-apps" => {
+                if let Some(folder) = rfd::FileDialog::new()
+                    .set_title("Also check this folder for matching app files")
+                    .pick_folder()
+                    && self.review.extra_folder(folder)
+                {
+                    let job = self.review.job(None, vec![]);
+                    self.worker(ui, job);
+                }
+            }
+            "util-leftover" if id == "util-apps" => self.review.toggle(ui, value),
+            "util-remove-leftovers" if id == "util-apps" => {
+                if let Some(selected) = self.review.confirm_removal(ui) {
+                    let job = self.review.job(None, selected);
+                    self.worker(ui, job);
+                }
+            }
             "util-inspect" if matches!(id.as_str(), "util-duplicates" | "util-similar") => {
                 let Some(row) = value
                     .parse()
@@ -733,12 +758,32 @@ impl Session {
                             "Entry unchanged. Check permissions or an existing name.".into(),
                         )
                     }
-                } else if id == "util-apps" && row.button == "Recheck" {
-                    self.review.refresh().show(ui)
+                } else if id == "util-apps" && row.button == "Details" {
+                    rfd::MessageDialog::new()
+                        .set_title("Possible leftover")
+                        .set_description(format!("{}\n\n{}", row.title, row.detail))
+                        .show();
                 } else if id == "util-apps" && row.button == "Review" {
+                    ui.set_review_name(row.title.clone());
                     self.review.open(&row.key).show(ui)
                 } else if id == "util-apps" && row.button == "Uninstall…" {
-                    ui.set_util_status(applications::uninstall(&row.key).into())
+                    if !self.review.matches(&row.key) {
+                        ui.set_util_status("The registration changed. Refresh the list.".into());
+                        return;
+                    }
+                    match applications::uninstall(&row.key) {
+                        Ok(child) => {
+                            let job = self.review.job(Some(child), vec![]);
+                            self.worker(ui, job);
+                            if ui.get_util_busy() {
+                                ui.set_util_status(
+                                    "Waiting for uninstall to finish… Cancel stops the scan only."
+                                        .into(),
+                                );
+                            }
+                        }
+                        Err(reason) => ui.set_util_status(reason.into()),
+                    }
                 } else if id == "util-rules" {
                     automation::edit(ui, "remove", value)
                 } else if id == "util-audio" {

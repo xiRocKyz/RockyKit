@@ -5,7 +5,7 @@ export { Paint, Symbols, Item }
 export struct HdrChoice { id: string, name: string, selected: bool, executable: string }
 export struct GameSetting {id:string,name:string,options:[string],ids:[string],index:int}
 export struct GameBinding { name: string, selected: bool, inherited: bool }
-export struct UtilityRow {title:string,detail:string,value:string,button:string,bar:float,key:string}
+export struct UtilityRow {title:string,detail:string,value:string,button:string,bar:float,key:string,selected:bool}
 export struct UtilityGroup {name:string, items:[Item]}
 export struct CleanupRow { id: string, name: string, detail: string, selected: bool, size: string }
 export component Workbench inherits Window {
@@ -76,6 +76,9 @@ export component Workbench inherits Window {
     in property <string> system-tab:"hdr";
     in property <[UtilityGroup]> utility-groups;
     in property <string> util-name;
+    in property <int> leftover-selected;
+    in property <string> review-name;
+    private property <bool> reviewing-leftovers: util-id=="util-apps" && util-rows.length>0 && util-rows[0].key=="leftover";
     in-out property <int> util-format;
     private property <bool> utilities-menu: page=="system" && system-tab=="utilities" && util-id=="";
     private property <bool> short-menu: utilities-menu && root.height < 680px;
@@ -267,7 +270,7 @@ export component Workbench inherits Window {
             vertical-stretch:1; content-y <=> root.scroll-offset;
             VerticalLayout {
                 padding:Paint.inset;spacing:Paint.gap;alignment:start;
-                if !root.short-menu: HorizontalLayout {
+                if !root.short-menu && !(root.reviewing-leftovers && root.height<720px): HorizontalLayout {
                     spacing:12px; height:Paint.compact ? 36px : 46px;
                     Rectangle {width:32px;Glyph {size:30px;symbol:root.page;colorize:Paint.accent;}}
                     Heading {text:root.section;horizontal-stretch:1;}
@@ -365,8 +368,8 @@ export component Workbench inherits Window {
                         KeyButton {symbol:"back";text:"All utilities";help:"All utilities (Ctrl+U)";activated=>{root.action("go","sys-utilities");}}
                         Heading {text:root.util-name;font-size:20px;horizontal-stretch:1;}
                     }
-                    Label {text:root.util-hint;wrap:word-wrap;color:Paint.muted;}
-                    Rule {}
+                    if !root.reviewing-leftovers: Label {text:root.util-hint;wrap:word-wrap;color:Paint.muted;}
+                    if !root.reviewing-leftovers: Rule {}
                     if root.util-id=="util-audio": HorizontalLayout {
                         spacing:10px;KeyButton {text:"Refresh devices";activated=>{root.action("util-refresh","");}}
                         Toggle {text:"Audio shortcuts";checked:root.audio-keys;activated=>{root.action("util-audio-keys","");}}
@@ -471,13 +474,23 @@ export component Workbench inherits Window {
                         Toggle {text:"Notify when the system drive has less than 10 GiB free";checked:root.rule-storage;activated=>{root.action("util-rule-extra","storage");}}
                         Toggle {text:"Use Power saver on battery when available";checked:root.rule-battery;activated=>{root.action("util-rule-extra","battery");}}
                     }
-                    if root.util-id=="util-info" || root.util-id=="util-startup" || root.util-id=="util-apps": HorizontalLayout {
+                    if root.util-id=="util-info" || root.util-id=="util-startup" || (root.util-id=="util-apps" && !root.reviewing-leftovers): HorizontalLayout {
                         spacing:10px;
                         if root.util-id!="util-info": InputField {horizontal-stretch:1;hint:"Filter by name";value<=>root.util-text;accepted=>{root.action("util-refresh","");}}
                         if root.util-id=="util-info": Rectangle {horizontal-stretch:1;}
                         KeyButton {text:root.util-id=="util-info" ? "Refresh snapshot" : "Refresh list";primary:true;enabled:!root.util-busy;activated=>{root.action("util-refresh","");}}
-                        if root.util-id=="util-apps": KeyButton {text:"Last review";activated=>{root.action("util-recheck","");}}
+                        if root.util-id=="util-apps" && root.review-name!="": KeyButton {text:"Scan leftovers";help:"Scan leftovers for "+root.review-name;enabled:!root.util-busy;activated=>{root.action("util-recheck","");}}
+                        if root.util-id=="util-apps" && root.review-name!="": KeyButton {text:"Check folder…";help:"Also check a folder for "+root.review-name;enabled:!root.util-busy;activated=>{root.action("util-extra-folder","");}}
                         if root.util-id!="util-info": KeyButton {text:"Windows Apps";activated=>{root.action("util-windows","");}}
+                    }
+                    if root.reviewing-leftovers: HorizontalLayout {
+                        spacing:8px;
+                        KeyButton {text:"App list";activated=>{root.action("util-refresh","");}}
+                        KeyButton {text:"Rescan";activated=>{root.action("util-recheck","");}}
+                        KeyButton {text:"Check folder…";help:"Also check a folder for "+root.review-name;activated=>{root.action("util-extra-folder","");}}
+                        Label {text:"Folders and keys include listed contents.";wrap:word-wrap;horizontal-stretch:1;}
+                        KeyButton {text:"Clear";enabled:root.leftover-selected>0;activated=>{root.action("util-leftover","clear");}}
+                        KeyButton {text:"Remove selected ("+root.leftover-selected+")…";primary:true;enabled:root.leftover-selected>0;activated=>{root.action("util-remove-leftovers","");}}
                     }
                     if root.util-id=="util-hash": VerticalLayout {
                         spacing:8px;
@@ -597,7 +610,27 @@ export component Workbench inherits Window {
                             Rectangle {x:0;y:parent.height - 2px;height:2px;width:parent.width * row.bar;background:Paint.accent;}
                             HorizontalLayout {
                                 padding:8px;spacing:12px;
-                                VerticalLayout {horizontal-stretch:1;alignment:center;
+                                if root.util-id=="util-apps" && row.key=="leftover": Pressable {
+                                    horizontal-stretch:1;help:row.title+" "+row.detail;
+                                    accessible-role:checkbox;accessible-checkable:true;accessible-checked:row.selected;
+                                    background:self.hovered ? Paint.selected : transparent;
+                                    activated=>{root.action("util-leftover",""+i);}
+                                    HorizontalLayout {
+                                        spacing:12px;padding-left:6px;
+                                        Rectangle {width:20px;
+                                            Rectangle {width:20px;height:20px;border-radius:4px;
+                                                border-width:1px;border-color:row.selected ? Paint.accent : Paint.muted;
+                                                background:row.selected ? Paint.accent : transparent;
+                                                Label {text:row.selected ? "✓" : "";horizontal-alignment:center;font-weight:700;color:Paint.on-accent;}
+                                            }
+                                        }
+                                        VerticalLayout {horizontal-stretch:1;alignment:center;
+                                            Label {text:row.title;font-weight:600;overflow:elide;}
+                                            Label {text:row.detail;color:Paint.muted;overflow:elide;font-size:13px;}
+                                        }
+                                    }
+                                }
+                                if root.util-id!="util-apps" || row.key!="leftover": VerticalLayout {horizontal-stretch:1;alignment:center;
                                     Label {text:row.title;font-weight:600;overflow:elide;}
                                     Label {text:row.detail;color:Paint.muted;overflow:elide;font-size:13px;}
                                 }

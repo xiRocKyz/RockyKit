@@ -288,7 +288,7 @@ Screen Colour Picker and Text Extractor capture the monitor under the pointer on
 
 ### Windows management
 
-System Information queries WMI on demand. Startup Manager can move user Run entries into a reversible disabled registry key and open Windows startup settings. Uninstaller lists desktop registration records, reviews possible remaining folders and confirms the selected uninstall command. No folder cleanup is automatic.
+System Information queries WMI on demand. Startup Manager can move user Run entries into a reversible disabled registry key and open Windows startup settings. Uninstaller reviews registered desktop uninstall commands and supports confirmed removal of [selected leftovers](system-tools.md#review-uninstall-leftovers).
 
 ### File and image utilities
 
@@ -325,3 +325,11 @@ On Windows, 12 file tools moved into Workbench under Media, Images and Files. Al
 ### Tray efficiency and verification
 
 The [tray benchmark](performance.md) compares three normal builds and a separate pair of isolated observers during live fullscreen HDR. The updated tray used 15.88 MiB at idle and 15.90–15.91 MiB during windowed playback. Small icon resources now load without Windows image codecs on this PC. Event handling keeps the existing detection interval. The locked optimized build, formatting check and Windows suite passed with 125 tests. Display switching was not forced during measurement. Hardware-specific checks still depend on their opt-in fixtures.
+
+### RockyKit 0.4.0 · Uninstaller
+
+Review retains app-specific paths until the utility closes. After the registered process exits, a cancellable worker checks registration and shared locations, then scans for matching files, folders, shortcuts and registry entries. Check folder adds a bounded search for matching names and binary product metadata outside the installation directory. Results start unchecked. Removal requires confirmation and revalidation. The app recycles eligible files, permanently removes selected registry values and removes only empty containers. This adds no tray polling, persistent index or preference fields. See the [System guide](system-tools.md#review-uninstall-leftovers) for limits.
+
+### 0.4.0 Windows checks
+
+The locked optimized build passed 105 standard tests and the Windows run reported 132 passes with optional tests included. Hardware-specific checks still depend on their fixtures. Temporary files and a disposable registry key covered selection, changes after review and preservation of unrelated items. Additional checks covered overlapping install locations and matching the Windows product metadata of a differently named executable. No installed application was removed.

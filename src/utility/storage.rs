@@ -14,9 +14,9 @@ use std::{
 };
 use windows_sys::Win32::Storage::FileSystem::*;
 
-mod recycle;
+pub(super) mod recycle;
 
-const SKIP: u32 = FILE_ATTRIBUTE_REPARSE_POINT
+pub(super) const SKIP: u32 = FILE_ATTRIBUTE_REPARSE_POINT
     | FILE_ATTRIBUTE_OFFLINE
     | FILE_ATTRIBUTE_RECALL_ON_OPEN
     | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
@@ -147,7 +147,7 @@ pub(super) fn digest(
     let mut f = ordinary(path, FILE_SHARE_READ)?;
     sha256(&mut f, size, buf, stop)
 }
-fn ordinary(path: &Path, sharing: u32) -> Option<fs::File> {
+pub(super) fn ordinary(path: &Path, sharing: u32) -> Option<fs::File> {
     let f = OpenOptions::new()
         .read(true)
         .share_mode(sharing)

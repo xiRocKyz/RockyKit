@@ -306,6 +306,52 @@ fn workbench_layouts_and_search() {
             }
             assert!(!ui.get_util_hint().is_empty());
             render(id);
+            if id == "util-apps" {
+                action("util-cancel", "");
+                let example = |name: &str, location: &str, selected: bool| UtilityRow {
+                    title: name.into(),
+                    detail: location.into(),
+                    key: "leftover".into(),
+                    button: "Details".into(),
+                    selected,
+                    ..Default::default()
+                };
+                ui.set_review_name("Example Studio".into());
+                ui.set_util_status(
+                    "Example Studio · 4 possible leftovers. Check carefully for shared data."
+                        .into(),
+                );
+                ui.set_util_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+                    example(
+                        "Registry key · Example Studio",
+                        r"HKCU\Software\Example Studio",
+                        false,
+                    ),
+                    example(
+                        "  Registry value · Theme",
+                        r"HKCU\Software\Example Studio",
+                        true,
+                    ),
+                    example(
+                        "Folder · Example Studio",
+                        r"C:\Users\Example\AppData\Local\Example Studio",
+                        true,
+                    ),
+                    example(
+                        "  File · cache.log",
+                        r"C:\Users\Example\AppData\Local\Example Studio\cache.log",
+                        true,
+                    ),
+                ])));
+                ui.set_leftover_selected(3);
+                render("leftovers-narrow");
+                window.set_size(PhysicalSize::new(1180, 820));
+                render("leftovers");
+                window.set_size(PhysicalSize::new(740, 560));
+            } else {
+                assert_eq!(ui.get_leftover_selected(), 0);
+                assert!(ui.get_review_name().is_empty());
+            }
             if id == "util-duplicates" {
                 let file = tmp.path().join("duplicate.txt");
                 std::fs::write(&file, "sample preview").unwrap();

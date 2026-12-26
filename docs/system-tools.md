@@ -13,7 +13,7 @@ Press Ctrl+U in RockyKit or choose **Open Utilities** on the tray menu. Ctrl+F f
 | Media Duplicate Detection | Scan a folder with up to 50,000 entries. Up to 1,000 media files are compared using small image samples, two video frames or short audio energy samples. Similar scenes or sounds can match by coincidence. Check each group manually. Use Duplicate Finder for exact matches. |
 | File Locksmith | Pick a file for a Windows Restart Manager report. Processes are left running. |
 | Startup Manager | Review flagged duplicate commands or missing local executables. Disable or restore a sign-in entry from your user Run key. RockyKit keeps its original command in a separate registry key until you restore it. Use Windows startup settings for machine-wide and packaged apps. |
-| Uninstaller | Filter desktop registrations by name. Review possible folders and check the registered uninstaller before confirming it. Use Recheck after the uninstaller closes or return to Last review before leaving this utility. Windows Apps handles packaged apps. The registered uninstaller decides which registry keys and files to remove. RockyKit only lists possible leftover folders for inspection. |
+| Uninstaller | Choose Review, confirm the registered desktop uninstaller and [review leftovers](#review-uninstall-leftovers) after it closes. Use Windows Apps for packaged apps. |
 | Clipboard Manager | Enable history and copy text as usual. Pin entries to keep them in the 20-item history. Copy plain places plain text on the Windows clipboard. The independent Ctrl+Alt+V shortcut replaces clipboard formatting with plain text and pastes into the current app. Turning off history or closing the Workbench clears the in-memory history. Avoid copying secrets while enabled. |
 | Always on Top | Enable Ctrl+Alt+T. Press it in the foreground window to pin or unpin that window. Disabling the shortcut releases RockyKit’s pins. |
 | Window Layouts | Save up to eight arrangements of 48 visible, non-minimized windows each. Windows match by executable name and class in stacking order. Restore after opening the same applications. Automation can temporarily place one focused app. |
@@ -28,6 +28,19 @@ Press Ctrl+U in RockyKit or choose **Open Utilities** on the tray menu. Ctrl+F f
 | Automation | Choose a temporary action and select an app executable. Enable Automation here or under tray Preferences. Most rules follow the foreground window. A running-app rule starts when a window is detected and continues until process exit. Up to 32 rules are supported. |
 
 Screen recording, video and audio sampling require FFmpeg. Similar-image matching runs natively.
+
+### Review uninstall leftovers
+
+1. Open **Utilities → Uninstaller** and choose **Review** beside the app. Confirm **Uninstall** after checking the command. Keep this utility open while the vendor uninstaller runs. Cancel stops RockyKit’s wait or scan. The uninstaller can continue independently.
+2. A scan starts when the process exits. If another installer window opens, finish there and choose **Scan leftovers**. You can also use that button after removing the reviewed app through Windows. RockyKit needs the original review in this session. It stops if the original registration remains or if another desktop registration uses the same product name or install path.
+3. Review each full location with **Details**. Use **Check folder…** for a custom location. It replaces the previous additional folder, reruns the review and clears selections. **Nothing starts selected.** Selecting a folder or registry key also checks its listed contents. Clear any items you want to keep. Unchecking an item also unchecks its parents.
+4. Choose **Remove selected** and check the counts. Files go to the Windows Recycle Bin when supported. **Selected registry values, empty keys and empty directories are removed permanently.** These locations may contain personal data or settings shared with other products. Back up anything you may need first. RockyKit rechecks each location before removal. It skips files that no longer match, locations that overlap another registered installation and items it cannot verify or access. It then scans again.
+
+Before uninstalling, RockyKit remembers the install folder, registered executable and icon locations, and selected app-specific path settings for this review. It follows those references across fixed local drives. It checks product and publisher/product locations under local and roaming AppData, LocalLow, ProgramData, user installation folders, the desktop and Start menu. It also looks for matching INI, CFG, JSON and log files, and checks the Software branches of the user and machine registry, including the machine’s 32-bit view.
+
+**Check folder…** searches up to eight nested levels and 2,048 entries for individual app files. RockyKit compares file names and, for executables and DLLs, can check Windows product and company metadata. It checks up to 96 binaries per review, reads version resources of up to 256 KiB each and considers at most 128 file or folder locations. It never offers an entire additional directory just because you picked it. Matches are clues to ownership. Other apps may share a name or a component. Unregistered locations, versioned names, protected items and inaccessible data may remain.
+
+The review has no background monitor. After locating candidates, each scan visits up to 4,096 entries across eight levels, reports up to 512 items including up to 256 registry results and reads up to 2 MiB of registry value data for change detection. Individual values over 64 KiB are skipped. The results stay in memory while the utility is open. For a partial scan, review the visible items first and rescan as needed.
 
 ### Automation
 
