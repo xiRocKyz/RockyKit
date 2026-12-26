@@ -243,6 +243,8 @@ fn workbench_layouts_and_search() {
             ("util-convert", "Video Converter"),
             ("util-crop", "Video Cropper and Resizer"),
             ("util-sync", "Subtitle Synchronization"),
+            ("util-record", "Screen Recorder"),
+            ("util-similar", "Media Duplicate Detection"),
             ("util-tonemap", "HDR to SDR"),
             ("util-animate", "Animated WebP and GIF Optimizer"),
             ("util-denoise", "Audio Noise Reduction"),

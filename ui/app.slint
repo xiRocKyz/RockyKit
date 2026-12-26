@@ -498,6 +498,13 @@ export component Workbench inherits Window {
                             KeyButton {text:"Export…";primary:true;enabled:!root.util-busy && root.util-path!="";activated=>{root.action("util-media-run",encoding.current-value);}}
                         }
                     }
+                    if root.util-id=="util-record": HorizontalLayout {spacing:8px;
+                        rec-audio := ComboBox {model:["No audio","System audio","Microphone","System + mic"];horizontal-stretch:1;enabled:!root.util-busy;}
+                        Label {text:"FPS";}
+                        rec-fps := ComboBox {model:["15","30"];width:85px;enabled:!root.util-busy;}
+                        if !root.util-busy: KeyButton {text:"Start recording…";primary:true;activated=>{root.util-text=rec-fps.current-value;root.action("util-record-start",rec-audio.current-value);}}
+                        if root.util-busy: KeyButton {text:"Stop and save";primary:true;activated=>{root.action("util-record-stop","");}}
+                    }
                     if root.util-id=="util-storage" || root.util-id=="util-duplicates" || root.util-id=="util-similar": HorizontalLayout {
                         spacing:8px;
                         KeyButton {text:"Choose folder…";enabled:!root.util-busy;activated=>{root.action("util-folder","");}}
@@ -507,7 +514,7 @@ export component Workbench inherits Window {
                     }
                     HorizontalLayout {
                         if root.util-id!="util-preview" && root.util-id!="util-ocr" && root.util-id!="util-color": Label {text:root.util-status;color:Paint.accent;wrap:word-wrap;horizontal-stretch:1;}
-                        if root.util-busy: KeyButton {text:"Cancel";activated=>{root.action("util-cancel","");}}
+                        if root.util-busy: KeyButton {text:root.util-id=="util-record" ? "Discard" : "Cancel";activated=>{root.action("util-cancel","");}}
                     }
                     if root.util-rows.length>0 && !root.util-preview: ListView {
                         height:min(root.util-rows.length * 62px,max(218px,root.height - 440px));

@@ -7,6 +7,7 @@ mod files;
 mod info;
 pub(crate) mod layouts;
 mod media;
+mod record;
 pub(crate) mod screens;
 mod similar;
 mod storage;
@@ -83,6 +84,8 @@ impl Report {
 
 #[derive(Default)]
 pub struct Session {
+    finish: Option<Arc<AtomicBool>>,
+    recording: Option<std::thread::JoinHandle<()>>,
     source: Option<PathBuf>,
     cues: Vec<media::Cue>,
     watermark: Option<PathBuf>,
@@ -124,6 +127,10 @@ impl Session {
         if let Some(stop) = self.stop.take() {
             stop.store(true, Ordering::Release)
         }
+        if let Some(join) = self.recording.take() {
+            let _ = join.join();
+        }
+        self.finish = None;
     }
     pub fn leave(&mut self, ui: &Workbench) {
         *self = Self::default();
@@ -175,6 +182,7 @@ impl Session {
             ui.set_util_text("{n} - {name}".into())
         }
         ui.set_util_hint(match id {
+            "util-record"=>"Record the entire desktop to MP4 for up to 30 minutes. Stop and save before leaving this tool. Leaving discards the recording.",
             "util-similar"=>"Compare images, video or audio samples locally. Review likely matches in Explorer. Nothing is deleted.",
             "util-compress"=>"Estimate a video bitrate from the duration and target size. MP4 output size varies with the content.",
             "util-convert"=>"Choose a format and encoder. Hardware choices require a compatible GPU and driver.",
@@ -231,7 +239,7 @@ impl Session {
         ui.set_util_rows(ModelRc::default());
         ui.set_util_status("Working…".into());
         let weak = ui.as_weak();
-        if std::thread::Builder::new()
+        let task = std::thread::Builder::new()
             .name("utility".into())
             .spawn(move || {
                 let result = work(&stop);
@@ -241,11 +249,12 @@ impl Session {
                         result.show(&ui);
                     }
                 });
-            })
-            .is_err()
-        {
+            });
+        if task.is_err() {
             ui.set_util_busy(false);
             ui.set_util_status("Could not start worker.".into());
+        } else if ui.get_util_id() == "util-record" {
+            self.recording = task.ok();
         }
     }
     pub(crate) fn quick(&mut self, ui: &Workbench, path: PathBuf) {
@@ -305,6 +314,13 @@ impl Session {
         })
     }
     pub fn action(&mut self, ui: &Workbench, action: &str, value: &str) {
+        if action == "util-record-stop" {
+            if let Some(f) = self.finish.take() {
+                f.store(true, Ordering::Release);
+                ui.set_util_status("Finishing recording…".into());
+            }
+            return;
+        }
         if action == "util-cancel" {
             self.cancel();
             ui.set_util_busy(false);
@@ -337,6 +353,25 @@ impl Session {
             }
             "util-media-pick" | "util-media-run" | "util-nudge" | "util-sync-refresh" => {
                 self.media(ui, action, value)
+            }
+            "util-record-start" => {
+                let Some(path) = media::dest("mp4") else {
+                    return;
+                };
+                let mode = value.to_owned();
+                let fps = ui.get_util_text().to_string();
+                let finish = Arc::new(AtomicBool::new(false));
+                let signal = finish.clone();
+                self.worker(ui, move |stop| {
+                    media::output(&path, "mp4", stop, |out| {
+                        record::record(out, &mode, &fps, &signal, stop)
+                    })
+                    .unwrap_or_else(Report::message)
+                });
+                if self.recording.is_some() {
+                    self.finish = Some(finish);
+                    ui.set_util_status("● Recording desktop".into());
+                }
             }
             "util-hash" => {
                 if let Some(path) = rfd::FileDialog::new().pick_file() {

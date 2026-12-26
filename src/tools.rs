@@ -8,6 +8,11 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-record",
+        "Screen Recorder",
+        "desktop capture system audio microphone",
+    ),
+    (
         "util-similar",
         "Media Duplicate Detection",
         "photos video audio perceptual similar copies fingerprint",

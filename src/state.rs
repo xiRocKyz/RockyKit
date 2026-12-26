@@ -722,6 +722,8 @@ impl State {
                 ui.window().with_winit_window(|w| w.drag_window().ok());
             }
             "quit" => {
+                #[cfg(windows)]
+                self.utility.leave(ui);
                 self.cancel_job();
                 if self.cancel.is_some() {
                     self.quit_after_job = true;

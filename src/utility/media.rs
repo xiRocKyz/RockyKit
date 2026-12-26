@@ -345,7 +345,7 @@ fn preview(items: &[Cue], timing: subtitles::Timing) -> Report {
         rows,
     }
 }
-fn dest(ext: &str) -> Option<PathBuf> {
+pub(super) fn dest(ext: &str) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title("Choose a new file")
         .add_filter(ext, &[ext])
@@ -353,7 +353,7 @@ fn dest(ext: &str) -> Option<PathBuf> {
         .save_file()
         .map(|p| p.with_extension(ext))
 }
-fn output(
+pub(super) fn output(
     path: &Path,
     ext: &str,
     stop: &AtomicBool,

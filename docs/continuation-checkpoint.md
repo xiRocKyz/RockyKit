@@ -95,3 +95,7 @@ Clipboard Manager keeps up to 20 text entries in memory with pinning and plain-t
 ### Offline media utilities
 
 Video Compressor estimates a target size. Video Converter offers software codecs and explicit hardware encoders. Video Cropper and Resizer, HDR to SDR, Animated WebP and GIF Optimizer and Audio Noise Reduction share a cancellable FFmpeg worker. Subtitle Synchronization previews up to 200 cues with scale and offset, then exports all cues. Media Duplicate Detection samples up to 1,000 items and reports possible matches for manual review. Images and subtitle timing use native code.
+
+### Screen Recorder
+
+On-demand desktop MP4 recording uses the optional FFmpeg component. Audio defaults off. Windows shared-mode capture can include the default microphone, system audio or both. Stop and save before leaving the tool. Temporary tracks are released on cancel. Recording stops at 30 minutes or 8 GiB.
