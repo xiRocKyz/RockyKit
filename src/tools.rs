@@ -35,7 +35,7 @@ pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "util-sync",
         "Subtitle Synchronization",
-        "timing delay offset drift captions srt vtt",
+        "timing delay offset drift captions reference video frame srt vtt",
     ),
     (
         "util-tonemap",
@@ -61,7 +61,7 @@ pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "util-preview",
         "Quick Preview",
-        "explorer file image text hex viewer",
+        "explorer file image text hex viewer pdf audio video waveform",
     ),
     (
         "util-layouts",
@@ -81,7 +81,7 @@ pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "util-bulk",
         "Bulk Image Processing",
-        "images batch resize compress watermark convert jpg png webp",
+        "images folder recursive batch resize compress watermark convert jpg png webp",
     ),
     (
         "util-startup",
@@ -101,7 +101,7 @@ pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "util-rules",
         "Automation",
-        "system automatic foreground application rules switch display audio mouse always on top keep awake",
+        "system automatic foreground application rules switch display audio mouse always on top keep awake movie battery storage headphones disconnect",
     ),
     (
         "util-color",
@@ -136,7 +136,7 @@ pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "util-audio",
         "Audio Switcher",
-        "system audio devices output microphone speakers default",
+        "system audio devices output microphone speakers default cycle shortcuts hotkeys",
     ),
     (
         "util-display",
@@ -151,7 +151,7 @@ pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "util-duplicates",
         "Duplicate Finder",
-        "system duplicate files matching copies size sha256",
+        "system duplicate files matching copies size sha256 preview recycle",
     ),
     (
         "system",

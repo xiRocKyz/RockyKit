@@ -12,6 +12,7 @@ pub(crate) struct Rules {
     pub enabled: bool,
     pub storage: bool,
     pub battery: bool,
+    pub movies: bool,
     pub headphones: String,
     output_name: String,
     entries: Vec<Rule>,
@@ -24,7 +25,8 @@ struct Rule {
 }
 
 const OPTIONS: &[(&str, &str)] = &[
-    ("awake", "Keep display awake"),
+    ("running", "Keep awake while app runs"),
+    ("awake", "Keep awake while focused"),
     ("pin", "Keep window on top"),
     ("power", "High performance power plan"),
     ("clip", "Confine cursor"),
@@ -37,12 +39,23 @@ impl Rules {
     pub(crate) fn empty(&self) -> bool {
         !self.enabled
             && self.entries.is_empty()
+            && !self.movies
             && !self.storage
             && !self.battery
             && self.headphones.is_empty()
     }
     pub(crate) fn active(&self) -> bool {
-        self.enabled && !self.entries.is_empty()
+        self.enabled && self.entries.iter().any(|r| r.action != "running")
+    }
+    pub(crate) fn has_running(&self) -> bool {
+        self.enabled && self.entries.iter().any(|r| r.action == "running")
+    }
+    pub(crate) fn keeps_running(&self, path: &str) -> bool {
+        self.enabled
+            && self
+                .entries
+                .iter()
+                .any(|r| r.action == "running" && hdr::same_path(&r.exe, path))
     }
     pub(crate) fn validate(&mut self) {
         if self.headphones.len() > 512
@@ -67,7 +80,8 @@ impl Rules {
     pub(crate) fn merge(&self, path: &str, actions: &mut Vec<String>) {
         if self.active() {
             for rule in &self.entries {
-                if hdr::same_path(&rule.exe, path)
+                if rule.action != "running"
+                    && hdr::same_path(&rule.exe, path)
                     && !actions.iter().any(|a| channel(a) == channel(&rule.action))
                 {
                     actions.push(rule.action.clone())
@@ -86,6 +100,7 @@ impl Rules {
     fn list(&self, ui: &Workbench) {
         ui.set_rules_enabled(self.enabled);
         ui.set_rule_storage(self.storage);
+        ui.set_rule_movies(self.movies);
         ui.set_rule_battery(self.battery);
         ui.set_rule_output(self.output_name.as_str().into());
         let rows = self
@@ -146,6 +161,7 @@ pub(super) fn edit(ui: &Workbench, action: &str, value: &str) {
         }
         "extra" => match value {
             "battery" => rules.battery = !rules.battery,
+            "movies" => rules.movies = !rules.movies,
             "storage" => rules.storage = !rules.storage,
             "off" => {
                 rules.output_name.clear();
@@ -248,6 +264,24 @@ mod tests {
         event.headphones = "x".repeat(513);
         event.validate();
         assert!(event.headphones.is_empty());
+    }
+    #[test]
+    fn running_rules_survive_focus_without_foreground_actions() {
+        let exe = r"C:\Tools\movie.exe";
+        let mut rules = Rules {
+            enabled: true,
+            entries: vec![Rule {
+                exe: exe.into(),
+                title: "Running".into(),
+                action: "running".into(),
+            }],
+            ..Default::default()
+        };
+        rules.validate();
+        assert!(rules.has_running() && rules.keeps_running(exe));
+        assert!(!rules.active() && !rules.keeps_running("another.exe"));
+        rules.enabled = false;
+        assert!(!rules.has_running() && !rules.keeps_running(exe));
     }
     #[test]
     fn app_rules_are_opt_in_and_game_overrides_win() {

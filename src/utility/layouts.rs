@@ -14,6 +14,15 @@ struct Placement {
     class: String,
     bounds: [i32; 4],
     max: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    monitor: Option<[i32; 2]>,
+}
+fn monitor_info(h: HMONITOR) -> Option<MONITORINFO> {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    (!h.is_null() && unsafe { GetMonitorInfoW(h, &mut info) } != 0).then_some(info)
 }
 fn read(w: HWND) -> Option<Placement> {
     unsafe {
@@ -53,11 +62,20 @@ fn read(w: HWND) -> Option<Placement> {
         CloseHandle(h);
         let exe = Path::new(&path?).file_name()?.to_str()?.to_lowercase();
         let r = p.rcNormalPosition;
+        let max = p.showCmd == SW_SHOWMAXIMIZED as u32;
+        // The restore rectangle of a maximized window can be on another monitor.
+        let monitor = if max {
+            monitor_info(MonitorFromWindow(w, MONITOR_DEFAULTTONULL))
+                .map(|m| [m.rcMonitor.left, m.rcMonitor.top])
+        } else {
+            None
+        };
         Some(Placement {
             exe,
             class,
             bounds: [r.left, r.top, r.right, r.bottom],
-            max: p.showCmd == SW_SHOWMAXIMIZED as u32,
+            max,
+            monitor,
         })
     }
 }
@@ -76,16 +94,48 @@ fn current() -> Windows {
     }
     items
 }
+fn reachable(rect: RECT, info: &MONITORINFO) -> Option<RECT> {
+    let width = rect.right.checked_sub(rect.left)?;
+    let height = rect.bottom.checked_sub(rect.top)?;
+    if !(64..=32768).contains(&width) || !(32..=32768).contains(&height) {
+        return None;
+    }
+    // WINDOWPLACEMENT uses workspace coordinates, so the taskbar offset
+    // belongs in the available extent rather than the saved position.
+    let ox = info.rcMonitor.left;
+    let oy = info.rcMonitor.top;
+    let available = info.rcWork.right.checked_sub(info.rcWork.left)?;
+    let high = info.rcWork.bottom.checked_sub(info.rcWork.top)?;
+    if available < 64 || high < 32 {
+        return None;
+    }
+    let right = ox.checked_add(available)?;
+    let bottom = oy.checked_add(high)?;
+    let left = if rect.right <= ox || rect.left >= right {
+        ox
+    } else {
+        rect.left.clamp(ox.saturating_sub(width - 64), right - 64)
+    };
+    let top = if rect.bottom <= oy || rect.top >= bottom {
+        oy
+    } else {
+        rect.top.clamp(oy.saturating_sub(8), bottom - 32)
+    };
+    Some(RECT {
+        left,
+        top,
+        right: left.checked_add(width)?,
+        bottom: top.checked_add(height)?,
+    })
+}
 impl Placement {
     fn matches(&self, p: &Self) -> bool {
         self.exe == p.exe && self.class == p.class
     }
-    fn apply(&self, w: HWND) -> bool {
+    fn target(&self) -> Option<RECT> {
         let [left, top, right, bottom] = self.bounds;
-        if !(64..=32768).contains(&right.saturating_sub(left))
-            || !(32..=32768).contains(&bottom.saturating_sub(top))
-        {
-            return false;
+        if right <= left || bottom <= top {
+            return None;
         }
         let rect = RECT {
             left,
@@ -94,9 +144,18 @@ impl Placement {
             bottom,
         };
         unsafe {
-            if MonitorFromRect(&rect, MONITOR_DEFAULTTONULL).is_null() {
-                return false;
-            }
+            let monitor = match self.monitor {
+                Some([x, y]) if self.max => MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL),
+                _ => MonitorFromRect(&rect, MONITOR_DEFAULTTONULL),
+            };
+            reachable(rect, &monitor_info(monitor)?)
+        }
+    }
+    fn apply(&self, w: HWND) -> bool {
+        let Some(rect) = self.target() else {
+            return false;
+        };
+        unsafe {
             let p = WINDOWPLACEMENT {
                 length: size_of::<WINDOWPLACEMENT>() as _,
                 flags: WPF_ASYNCWINDOWPLACEMENT,
@@ -106,17 +165,28 @@ impl Placement {
                     SW_SHOWNOACTIVATE
                 } as u32,
                 rcNormalPosition: rect,
+                ptMaxPosition: POINT { x: -1, y: -1 },
+                ptMinPosition: POINT { x: -1, y: -1 },
                 ..Default::default()
             };
             SetWindowPlacement(w, &p) != 0
         }
     }
 }
-pub(crate) struct Restore(HWND, Placement);
+pub(crate) struct Restore {
+    hwnd: HWND,
+    pid: u32,
+    old: Option<Placement>,
+}
 impl Drop for Restore {
     fn drop(&mut self) {
-        if read(self.0).is_some_and(|p| self.1.matches(&p)) {
-            self.1.apply(self.0);
+        let Some(old) = self.old.as_ref() else { return };
+        let mut pid = 0;
+        unsafe {
+            GetWindowThreadProcessId(self.hwnd, &mut pid);
+        }
+        if self.pid == pid && read(self.hwnd).is_some_and(|p| old.matches(&p)) {
+            old.apply(self.hwnd);
         }
     }
 }
@@ -124,7 +194,78 @@ impl Layout {
     pub(crate) fn place(&self, w: HWND) -> Option<Restore> {
         let old = read(w)?;
         let placement = self.0.iter().find(|p| p.matches(&old))?;
-        placement.apply(w).then(|| Restore(w, old))
+        let mut pid = 0;
+        unsafe {
+            GetWindowThreadProcessId(w, &mut pid);
+        }
+        if pid == 0 || unsafe { GetForegroundWindow() } != w {
+            return None;
+        }
+        // Restoring a pre-existing maximized state would activate a background
+        // window and trigger the same foreground rule again on every Alt+Tab.
+        // Leave it alone until the user restores it. Explicit restores are full.
+        if old.max || (!placement.max && placement.bounds == old.bounds) {
+            return Some(Restore {
+                hwnd: w,
+                pid,
+                old: None,
+            });
+        }
+        placement.apply(w).then(|| Restore {
+            hwnd: w,
+            pid,
+            old: Some(old),
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn placement_accepts_older_snapshots_without_monitor_origins() {
+        let p: Placement = serde_json::from_str(
+            r#"{"exe":"app.exe","class":"Window","bounds":[0,0,900,700],"max":true}"#,
+        )
+        .unwrap();
+        assert!(p.monitor.is_none());
+    }
+    #[test]
+    fn maximize_uses_the_correct_monitor_even_with_negative_coordinates() {
+        let info = MONITORINFO {
+            rcMonitor: RECT {
+                left: -1920,
+                top: -128,
+                right: 0,
+                bottom: 952,
+            },
+            rcWork: RECT {
+                left: -1920,
+                top: -128,
+                right: 0,
+                bottom: 912,
+            },
+            ..Default::default()
+        };
+        let rect = RECT {
+            left: 600,
+            top: 100,
+            right: 1500,
+            bottom: 800,
+        };
+        let r = reachable(rect, &info).unwrap();
+        assert_eq!([r.left, r.right], [-1920, -1020]);
+        assert_eq!(r.top, 100);
+        assert!(
+            reachable(
+                RECT {
+                    left: i32::MIN,
+                    ..rect
+                },
+                &info
+            )
+            .is_none()
+        );
+        assert!(reachable(RECT { right: 630, ..rect }, &info).is_none());
     }
 }
 pub(super) fn edit(a: &str, name: &str) -> Report {

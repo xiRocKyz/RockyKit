@@ -141,12 +141,13 @@ pub fn refresh(ui: &Workbench) {
         let reason = if prefs.enabled
             && matches!(
                 agent_status,
-                Some(Status::Watching | Status::Active | Status::Unsupported)
+                Some(Status::Watching | Status::Active | Status::Unsupported | Status::Error)
             ) {
-            if prefs.mode != super::Mode::Automatic {
+            let details = agent::sources();
+            if prefs.mode != super::Mode::Automatic && details.is_empty() {
                 "Always HDR mode".into()
             } else {
-                agent::sources()
+                details
             }
         } else {
             String::new()
@@ -544,6 +545,10 @@ pub fn leave(ui: &Workbench) {
     ui.set_game_rules(ModelRc::default());
     ui.set_game_quick(ModelRc::default());
     ui.set_game_effects(ModelRc::default());
+    ui.set_game_settings(ModelRc::default());
+    ui.set_game_hardware(ModelRc::default());
+    ui.set_game_pad(ModelRc::default());
+    ui.set_game_buttons(ModelRc::default());
     ui.set_game_devices(ModelRc::default());
     ui.set_background_target("".into());
     ui.set_hdr_scan_generation(ui.get_hdr_scan_generation().wrapping_add(1));

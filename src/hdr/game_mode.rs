@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use slint::{Model, ModelRc, VecModel};
 use std::path::Path;
 
+mod choices;
 mod effects;
+mod hardware;
 mod windows;
 pub(super) use windows::Guard;
 
@@ -206,9 +208,11 @@ impl Settings {
             keys.truncate(MAX_KEYS);
         }
         clean(&mut self.global);
-        fn sanitize(actions: &mut Vec<String>) {
+        fn sanitize(actions: &mut Vec<String>, local: bool) {
             actions.retain(|a| {
                 effects::OPTIONS.iter().any(|x| x.0 == a)
+                    || choices::valid(a)
+                    || local && choices::muted(a)
                     || a == "reopen"
                     || a.strip_prefix("close:").is_some_and(allowed_target)
                     || a.len() < 512
@@ -219,11 +223,11 @@ impl Settings {
             actions.sort();
             actions.dedup_by(|a, b| channel(a) == channel(b));
         }
-        sanitize(&mut self.actions);
+        sanitize(&mut self.actions, false);
         self.profiles.retain(|profile| valid_game(&profile.exe));
         self.profiles.truncate(super::MAX_GAMES);
         for profile in &mut self.profiles {
-            sanitize(&mut profile.actions);
+            sanitize(&mut profile.actions, true);
             clean(&mut profile.keys)
         }
     }
@@ -249,7 +253,10 @@ impl Settings {
                     if a == "reopen" && p.actions.iter().any(|item| item.starts_with("close:")) {
                         continue;
                     }
-                    if !result.iter().any(|item| channel(item) == channel(a)) {
+                    if !result.iter().any(|item| {
+                        channel(item) == channel(a)
+                            || choices::chord(a).is_some_and(|m| choices::chord(item) == Some(m))
+                    }) {
                         result.push(a.clone())
                     }
                 }
@@ -326,6 +333,7 @@ pub fn refresh(ui: &Workbench, prefs: &Settings) {
     let keys = profile.map_or(&prefs.global, |p| &p.keys);
     let inherit = profile.is_some_and(|p| p.inherit);
     let actions = profile.map_or(&prefs.actions, |p| &p.actions);
+    choices::refresh(ui, actions, inherit.then_some(prefs.actions.as_slice()));
     let inherited_close = inherit
         && !actions.iter().any(|a| a.starts_with("close:"))
         && prefs.actions.iter().any(|a| a.starts_with("close:"));
@@ -423,7 +431,11 @@ pub fn edit(
     let pos = prefs.profiles.iter().position(|p| p.exe == scope.as_str());
     match action {
         "hdr-guard-toggle" => prefs.enabled = !prefs.enabled,
+        "hdr-guard-setting" | "hdr-guard-pad-reset" | "hdr-guard-pad" => {
+            choices::edit(ui, prefs, pos, action, value)?
+        }
         "hdr-guard-devices" => {
+            ui.set_game_hardware(ModelRc::default());
             ui.set_game_devices(ModelRc::new(VecModel::from(
                 crate::utility::device_choices(),
             )));

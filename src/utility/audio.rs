@@ -114,6 +114,50 @@ pub(super) fn list() -> Report {
         rows,
     }
 }
+fn next_device(rows: &[Row], flow: &str) -> Option<String> {
+    let devices = rows.iter().filter(|r| r.detail == flow).collect::<Vec<_>>();
+    if devices.len() < 2 {
+        return None;
+    }
+    let index = devices
+        .iter()
+        .position(|r| r.button.is_empty())
+        .map_or(0, |i| (i + 1) % devices.len());
+    Some(devices[index].key.clone())
+}
+pub(crate) fn cycle(output: bool) {
+    let _com = Apartment::open();
+    if let Some(key) = next_device(&list().rows, if output { "Output" } else { "Microphone" }) {
+        set(&key);
+    }
+}
+pub(super) fn shortcuts(ui: &crate::Workbench, toggle: bool) {
+    use crate::hdr::{Preferences, agent};
+    let Some(path) = Preferences::path() else {
+        return;
+    };
+    let mut prefs = Preferences::load(&path);
+    if toggle {
+        prefs.audio_keys = !prefs.audio_keys;
+        if prefs.save(&path).is_err() || agent::apply(prefs.enabled).is_err() {
+            ui.set_util_status("Could not update audio shortcuts.".into());
+            return;
+        }
+    }
+    ui.set_audio_keys(prefs.audio_keys);
+    let mut report = list();
+    if prefs.audio_keys {
+        report.summary = if toggle {
+            "Requested shortcuts. Refresh to check availability."
+        } else if agent::audio_ready() {
+            "Ctrl+Alt+F9 cycles outputs · Ctrl+Alt+F10 cycles microphones"
+        } else {
+            "Shortcuts unavailable. Check for conflicts or restart the tray watcher."
+        }
+        .into()
+    }
+    report.show(ui)
+}
 pub(super) fn select(key: &str) -> Report {
     let _com = Apartment::open();
     let ok = set(key);
@@ -222,6 +266,22 @@ pub(crate) fn popup(owner: windows_sys::Win32::Foundation::HWND) {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cycle_stays_on_selected_flow() {
+        let rows = [
+            ("A", "Output", false),
+            ("B", "Microphone", true),
+            ("C", "Output", true),
+        ]
+        .map(|(key, kind, on)| super::Row {
+            key: key.into(),
+            detail: kind.into(),
+            button: if on { "" } else { "Select" }.into(),
+            ..Default::default()
+        });
+        assert_eq!(super::next_device(&rows, "Output").as_deref(), Some("A"));
+        assert!(super::next_device(&rows, "Microphone").is_none())
+    }
     #[test]
     #[ignore = "uses Windows audio endpoints, read only"]
     fn read_devices() {

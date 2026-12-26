@@ -1,3 +1,4 @@
+use super::{choices, hardware};
 use ::windows::{
     UI::Shell::{FocusSession, FocusSessionManager},
     Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize},
@@ -18,17 +19,8 @@ use windows_sys::{
 
 pub(super) const OPTIONS: &[(&str, &str)] = &[
     ("clip", "Confine cursor"),
-    ("mouse", "Disable acceleration"),
-    ("speed", "Pointer speed 10/20"),
-    ("power", "High performance power plan"),
     ("focus", "Start a Windows Focus session for notifications"),
-    ("pad-hdr", "Controller · Back + Y toggles primary HDR"),
-    (
-        "pad-pause",
-        "Controller · Back + X pauses or resumes Auto HDR",
-    ),
 ];
-const HIGH: GUID = GUID::from_u128(0x8c5e7fda_e8bf_4a96_9a85_a6e23a8c635c);
 
 #[derive(Default)]
 pub(super) struct Effects {
@@ -38,11 +30,12 @@ pub(super) struct Effects {
     pinned: Option<HWND>,
     audio: crate::utility::audio::Restore,
     placement: Option<crate::utility::layouts::Restore>,
+    moved: Option<hardware::Moved>,
     display: Option<crate::utility::screens::Restore>,
     clip: Option<RECT>,
-    mouse: Option<[i32; 3]>,
-    speed: Option<u32>,
-    pub(super) power: Option<GUID>,
+    mouse: Option<([i32; 3], [i32; 3])>,
+    speed: Option<(u32, u32)>,
+    pub(super) power: Option<(GUID, GUID)>,
 }
 
 fn plan() -> Option<GUID> {
@@ -55,12 +48,6 @@ fn plan() -> Option<GUID> {
         LocalFree(ptr.cast());
         Some(id)
     }
-}
-fn high(id: GUID) -> bool {
-    id.data1 == HIGH.data1
-        && id.data2 == HIGH.data2
-        && id.data3 == HIGH.data3
-        && id.data4 == HIGH.data4
 }
 fn speed() -> Option<u32> {
     let mut n = 0;
@@ -78,7 +65,7 @@ fn mouse() -> Option<[i32; 3]> {
 fn set_mouse(mut data: [i32; 3]) -> bool {
     unsafe { SystemParametersInfoW(SPI_SETMOUSE, 0, data.as_mut_ptr().cast(), 0) != 0 }
 }
-fn clip(window: HWND) -> Option<RECT> {
+fn clip(window: HWND, movement: Option<&hardware::Moved>) -> Option<RECT> {
     let mut r = RECT::default();
     let mut point = POINT::default();
     unsafe {
@@ -88,6 +75,11 @@ fn clip(window: HWND) -> Option<RECT> {
             || ClientToScreen(window, &mut point) == 0
         {
             return None;
+        }
+        if let Some(moved) = movement {
+            let delta = moved.offset(window);
+            point.x = point.x.checked_add(delta.x)?;
+            point.y = point.y.checked_add(delta.y)?;
         }
         r.left = point.x;
         r.top = point.y;
@@ -107,9 +99,33 @@ impl Effects {
         prefs: &super::Preferences,
     ) -> bool {
         let mut ok = true;
+        // Switch display geometry before positioning the window, then constrain the cursor.
+        if let Some(id) = actions.iter().find_map(|a| a.strip_prefix("screen:")) {
+            self.display = prefs
+                .layouts
+                .get(id)
+                .and_then(|layout| crate::utility::screens::Restore::switch(layout, false));
+            ok &= self.display.is_some();
+        }
+        let monitor = actions
+            .iter()
+            .find(|a| a.starts_with("monitor:") && !choices::muted(a));
+        if let Some(id) = monitor {
+            match hardware::Moved::apply(window, &id[8..]) {
+                Ok(moved) => self.moved = moved,
+                Err(()) => ok = false,
+            }
+        }
         for action in actions {
             let done = match action.as_str() {
-                "pad-hdr" | "pad-pause" | "reopen" => true,
+                "reopen" => true,
+                a if choices::muted(a)
+                    || choices::chord(a).is_some()
+                    || a.starts_with("screen:")
+                    || a.starts_with("monitor:") =>
+                {
+                    true
+                }
                 a if a.starts_with("close:") => true,
                 "focus" => {
                     self.runtime = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) }.is_ok();
@@ -153,56 +169,57 @@ impl Effects {
                         false
                     }
                 },
-                "mouse" => mouse().is_some_and(|v| {
-                    if v[2] == 0 {
+                a @ ("mouse" | "mouse:on") => mouse().is_some_and(|v| {
+                    let new = [v[0], v[1], i32::from(a == "mouse:on")];
+                    if v == new {
                         return true;
                     }
-                    if !set_mouse([v[0], v[1], 0]) {
+                    if !set_mouse(new) {
                         return false;
                     }
-                    self.mouse = Some(v);
+                    self.mouse = Some((v, new));
                     true
                 }),
-                "speed" => speed().is_some_and(|v| {
-                    if v == 10 {
+                a if choices::speed(a).is_some() => speed().is_some_and(|old| {
+                    let Some(new) = choices::speed(a) else {
+                        return false;
+                    };
+                    if old == new {
                         return true;
                     }
-                    if !set_speed(10) {
+                    if !set_speed(new) {
                         return false;
                     }
-                    self.speed = Some(v);
+                    self.speed = Some((old, new));
                     true
                 }),
                 "clip" => {
-                    self.clip = clip(window);
+                    self.clip = clip(window, self.moved.as_ref());
                     self.clip.is_some()
                 }
-                "power" => plan().is_some_and(|v| {
-                    if high(v) {
+                a if hardware::power(a).is_some() => plan().is_some_and(|old| {
+                    let Some(new) = hardware::power(a) else {
+                        return false;
+                    };
+                    if hardware::guid_value(old) == hardware::guid_value(new) {
                         return true;
                     }
-                    if unsafe { PowerSetActiveScheme(null_mut(), &HIGH) } != 0 {
+                    if unsafe { PowerSetActiveScheme(null_mut(), &new) } != 0 {
                         return false;
                     }
-                    self.power = Some(v);
+                    self.power = Some((old, new));
                     true
                 }),
                 a if a.starts_with("mic:") || a.starts_with("out:") => {
                     self.audio.switch(a.starts_with("out:"), &a[4..])
                 }
+                a if monitor.is_some() && a.starts_with("windows:") => true,
                 a if a.starts_with("windows:") => {
                     self.placement = prefs
                         .window_layouts
                         .get(&a[8..])
                         .and_then(|l| l.place(window));
                     self.placement.is_some()
-                }
-                a if a.starts_with("screen:") => {
-                    self.display = prefs
-                        .layouts
-                        .get(&a[7..])
-                        .and_then(|layout| crate::utility::screens::Restore::switch(layout, false));
-                    self.display.is_some()
                 }
                 _ => false,
             };
@@ -247,18 +264,18 @@ impl Drop for Effects {
                 }
             }
         }
-        if let Some(v) = self.mouse
-            && mouse() == Some([v[0], v[1], 0])
+        if let Some((v, new)) = self.mouse
+            && mouse() == Some(new)
         {
             set_mouse(v);
         }
-        if let Some(v) = self.speed
-            && speed() == Some(10)
+        if let Some((v, new)) = self.speed
+            && speed() == Some(new)
         {
             set_speed(v);
         }
-        if let Some(v) = self.power
-            && plan().is_some_and(high)
+        if let Some((v, new)) = self.power
+            && plan().is_some_and(|id| hardware::guid_value(id) == hardware::guid_value(new))
         {
             unsafe {
                 PowerSetActiveScheme(null_mut(), &v);

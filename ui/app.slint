@@ -3,6 +3,7 @@ import { Paint, Symbols, Item, Label, Technical, Heading, KeyButton, InputField,
 import { Library, ToolRow } from "library.slint";
 export { Paint, Symbols, Item }
 export struct HdrChoice { id: string, name: string, selected: bool, executable: string }
+export struct GameSetting {id:string,name:string,options:[string],ids:[string],index:int}
 export struct GameBinding { name: string, selected: bool, inherited: bool }
 export struct UtilityRow {title:string,detail:string,value:string,button:string,bar:float,key:string}
 export struct CleanupRow { id: string, name: string, detail: string, selected: bool, size: string }
@@ -76,6 +77,9 @@ export component Workbench inherits Window {
     in-out property <int> util-index;
     in-out property <string> util-choice;
     in property <bool> clip-enabled;
+    in property <bool> paste-enabled;
+    in property <bool> inspecting;
+    in property <string> reference-name;
     in property <bool> pin-enabled;
     in property <bool> explorer-enabled;
     in property <image> util-image;
@@ -91,7 +95,9 @@ export component Workbench inherits Window {
     in property <string> awake-label;
     in property <string> schedule-label;
     in property <bool> rules-enabled;
+    in property <bool> rule-movies;
     in property <bool> rule-storage;
+    in property <bool> audio-keys;
     in property <bool> rule-battery;
     in property <string> rule-output;
     in property <[HdrChoice]> rule-choices;
@@ -104,6 +110,10 @@ export component Workbench inherits Window {
     in property <[HdrChoice]> game-profiles;
     in property <[GameBinding]> game-quick;
     in property <[HdrChoice]> game-effects;
+    in property <[HdrChoice]> game-hardware;
+    in property <[GameSetting]> game-settings;
+    in property <[HdrChoice]> game-pad;
+    in property <[string]> game-buttons;
     in property <[HdrChoice]> game-devices;
     in property <string> background-target;
     in property <bool> background-reopen;
@@ -318,7 +328,8 @@ export component Workbench inherits Window {
                     }
                     Rule {}
                     if root.util-id=="util-audio": HorizontalLayout {
-                        alignment:start;KeyButton {text:"Refresh devices";activated=>{root.action("util-refresh","");}}
+                        spacing:10px;KeyButton {text:"Refresh devices";activated=>{root.action("util-refresh","");}}
+                        Toggle {text:"Audio shortcuts";checked:root.audio-keys;activated=>{root.action("util-audio-keys","");}}
                     }
                     if root.util-id=="util-display" && !root.util-preview: HorizontalLayout {
                         spacing:8px;
@@ -341,6 +352,7 @@ export component Workbench inherits Window {
                         if root.util-id=="util-awake": HorizontalLayout {
                             alignment:start;spacing:8px;
                             for kind in ["System","Display"]: KeyButton {text:"Keep "+kind+" awake";activated=>{root.action("util-awake",kind);}}
+                            KeyButton {text:"App rules…";activated=>{root.action("go","util-rules");}}
                         }
                         if root.util-id=="util-schedule": HorizontalLayout {
                             alignment:start;spacing:8px;
@@ -364,9 +376,9 @@ export component Workbench inherits Window {
                         spacing:8px;
                         HorizontalLayout {
                             spacing:8px;
-                            InputField {hint:"Pattern";value<=>root.util-text;horizontal-stretch:1;}
-                            InputField {hint:"Find (optional)";value<=>root.util-find;horizontal-stretch:1;}
-                            InputField {hint:"Replace with";value<=>root.util-replace;horizontal-stretch:1;}
+                            InputField {hint:"Pattern";value<=>root.util-text;horizontal-stretch:1;edited(_)=>{root.action("util-rename-edit","");}}
+                            InputField {hint:"Find (optional)";value<=>root.util-find;horizontal-stretch:1;edited(_)=>{root.action("util-rename-edit","");}}
+                            InputField {hint:"Replace with";value<=>root.util-replace;horizontal-stretch:1;edited(_)=>{root.action("util-rename-edit","");}}
                         }
                         HorizontalLayout {
                             alignment:start;spacing:8px;
@@ -415,6 +427,7 @@ export component Workbench inherits Window {
                             Label {horizontal-stretch:1;overflow:elide;text:root.rule-output=="" ? "Select headphones from Output options above" : root.rule-output;}
                             KeyButton {text:root.rule-output=="" ? "Pause on disconnect" : "Remove pause rule";activated=>{root.action("util-rule-extra",root.rule-output=="" ? ""+rule-picker.current-index : "off");}}
                         }
+                        Toggle {text:"Keep awake during detected video playback";checked:root.rule-movies;activated=>{root.action("util-rule-extra","movies");}}
                         Toggle {text:"Notify when the system drive has less than 10 GiB free";checked:root.rule-storage;activated=>{root.action("util-rule-extra","storage");}}
                         Toggle {text:"Use Power saver on battery when available";checked:root.rule-battery;activated=>{root.action("util-rule-extra","battery");}}
                     }
@@ -423,6 +436,7 @@ export component Workbench inherits Window {
                         if root.util-id!="util-info": InputField {horizontal-stretch:1;hint:"Filter by name";value<=>root.util-text;accepted=>{root.action("util-refresh","");}}
                         if root.util-id=="util-info": Rectangle {horizontal-stretch:1;}
                         KeyButton {text:root.util-id=="util-info" ? "Refresh snapshot" : "Refresh list";primary:true;enabled:!root.util-busy;activated=>{root.action("util-refresh","");}}
+                        if root.util-id=="util-apps": KeyButton {text:"Last review";activated=>{root.action("util-recheck","");}}
                         if root.util-id!="util-info": KeyButton {text:"Windows Apps";activated=>{root.action("util-windows","");}}
                     }
                     if root.util-id=="util-hash": VerticalLayout {
@@ -451,18 +465,24 @@ export component Workbench inherits Window {
                         HorizontalLayout {spacing:8px;
                             KeyButton {text:root.util-path=="" ? "Add watermark…" : "Remove watermark";enabled:!root.util-busy;activated=>{root.action("util-mark","");}}
                             Label {text:root.util-path;overflow:elide;horizontal-stretch:1;}
+                            KeyButton {text:"Choose folder…";enabled:!root.util-busy;activated=>{root.action("util-bulk-folder",bulk-format.current-value);}}
                             KeyButton {text:"Choose images…";enabled:!root.util-busy;primary:true;activated=>{root.action("util-bulk",bulk-format.current-value);}}
                         }
                     }
                     if root.util-id=="util-clipboard": HorizontalLayout {alignment:start;spacing:8px;
                         KeyButton {text:root.clip-enabled ? "Turn history off" : "Enable history";primary:true;activated=>{root.action("clip-toggle","");}}
+                        KeyButton {text:root.paste-enabled ? "Disable Ctrl+Alt+V" : "Enable Ctrl+Alt+V";activated=>{root.action("clip-paste-toggle","");}}
                         KeyButton {text:"Clear history";enabled:root.util-rows.length>0;activated=>{root.action("clip-clear","");}}
                     }
                     if root.util-id=="util-pin": HorizontalLayout {alignment:start;
                         KeyButton {text:root.pin-enabled ? "Disable Ctrl+Alt+T" : "Enable Ctrl+Alt+T";primary:true;activated=>{root.action("pin-toggle","");}}
                     }
-                    if root.util-id=="util-preview": VerticalLayout {spacing:8px;
-                        HorizontalLayout {spacing:8px;
+                    if root.util-id=="util-preview" || root.inspecting: VerticalLayout {spacing:8px;
+                        if root.inspecting: HorizontalLayout {spacing:8px;
+                            KeyButton {text:"Back to results";activated=>{root.action("util-back-results","");}}
+                            Label {text:root.util-path;horizontal-stretch:1;overflow:elide;}
+                        }
+                        if !root.inspecting: HorizontalLayout {spacing:8px;
                             KeyButton {text:"Choose file…";primary:true;activated=>{root.action("util-preview","");}}
                             Label {text:root.util-path;horizontal-stretch:1;overflow:elide;}
                             KeyButton {text:root.explorer-enabled ? "Disable shortcut" : "Enable shortcut";activated=>{root.action("preview-toggle","");}}
@@ -481,6 +501,11 @@ export component Workbench inherits Window {
                             KeyButton {text:"Choose file…";enabled:!root.util-busy;activated=>{root.action("util-media-pick","");}}
                             Label {text:root.util-path;overflow:elide;horizontal-stretch:1;}
                         }
+                        if root.util-id=="util-sync": HorizontalLayout {spacing:8px;
+                            KeyButton {text:"Reference video…";enabled:!root.util-busy;activated=>{root.action("util-reference","");}}
+                            Label {text:root.reference-name=="" ? "Optional · preview the frame at any cue" : root.reference-name;horizontal-stretch:1;overflow:elide;}
+                        }
+                        if root.util-id=="util-sync" && root.util-image.width>0: Image {source:root.util-image;height:196px;image-fit:contain;}
                         if root.util-id=="util-sync": HorizontalLayout {spacing:6px;
                             KeyButton {text:"−100 ms";activated=>{root.action("util-nudge","-");}}
                             InputField {hint:"Offset (ms)";value<=>root.util-text;horizontal-stretch:1;accepted=>{root.action("util-sync-refresh","");}}
@@ -514,7 +539,7 @@ export component Workbench inherits Window {
                         if !root.util-busy: KeyButton {text:"Start recording…";primary:true;activated=>{root.util-text=rec-fps.current-value;root.action("util-record-start",rec-audio.current-value);}}
                         if root.util-busy: KeyButton {text:"Stop and save";primary:true;activated=>{root.action("util-record-stop","");}}
                     }
-                    if root.util-id=="util-storage" || root.util-id=="util-duplicates" || root.util-id=="util-similar": HorizontalLayout {
+                    if (root.util-id=="util-storage" || root.util-id=="util-duplicates" || root.util-id=="util-similar") && !root.inspecting: HorizontalLayout {
                         spacing:8px;
                         KeyButton {text:"Choose folder…";enabled:!root.util-busy;activated=>{root.action("util-folder","");}}
                         Label {text:root.util-path=="" ? "Choose a drive or folder" : root.util-path;overflow:elide;horizontal-stretch:1;}
@@ -522,7 +547,7 @@ export component Workbench inherits Window {
                         if root.util-id=="util-storage": KeyButton {text:"Cleanup";activated=>{root.action("go","sys-cleanup");}}
                     }
                     HorizontalLayout {
-                        if root.util-id!="util-preview" && root.util-id!="util-ocr" && root.util-id!="util-color": Label {text:root.util-status;color:Paint.accent;wrap:word-wrap;horizontal-stretch:1;}
+                        if !root.inspecting && root.util-id!="util-preview" && root.util-id!="util-ocr" && root.util-id!="util-color": Label {text:root.util-status;color:Paint.accent;wrap:word-wrap;horizontal-stretch:1;}
                         if root.util-busy: KeyButton {text:root.util-id=="util-record" ? "Discard" : "Cancel";activated=>{root.action("util-cancel","");}}
                     }
                     if root.util-rows.length>0 && !root.util-preview: ListView {
@@ -538,6 +563,9 @@ export component Workbench inherits Window {
                                 }
                                 if root.util-id!="util-clipboard": Technical {text:row.value;color:Paint.ink;}
                                 if root.util-id=="util-clipboard": KeyButton {text:row.value;activated=>{root.action("clip-pin",row.key);}}
+                                if (root.util-id=="util-duplicates" || root.util-id=="util-similar") && row.button=="Show": KeyButton {text:"Preview";activated=>{root.action("util-inspect",""+i);}}
+                                if root.util-id=="util-duplicates" && row.key!="": KeyButton {text:"Recycle…";activated=>{root.action("util-recycle",""+i);}}
+                                if root.util-id=="util-sync" && root.reference-name!="" && row.key!="" && row.button=="": KeyButton {text:"Frame";activated=>{root.action("util-frame",""+i);}}
                                 if row.button!="": KeyButton {text:row.button;help:row.detail;activated=>{root.action(root.util-id=="util-clipboard" ? "clip-copy" : "util-row",""+i);}}
                             }
                         }
@@ -672,6 +700,13 @@ export component Workbench inherits Window {
                     Label {text:"Win blocks both Windows keys. Use Mouse4, Mouse5 or Middle Mouse for mouse buttons. Games that read raw input may still receive blocked keys.";wrap:word-wrap;color:Paint.muted;}
                     Rule {}
                     Technical {text:"WHILE THE GAME HAS FOCUS";color:Paint.accent;}
+                    for setting in root.game-settings: HorizontalLayout {
+                        spacing:8px;
+                        Label {text:setting.name;width:172px;}
+                        ComboBox {model:setting.options;current-index:setting.index;horizontal-stretch:1;
+                            selected(_)=>{root.action("hdr-guard-setting",setting.id+"|"+self.current-index);}
+                        }
+                    }
                     for effect in root.game-effects: Toggle {
                         text:effect.name+(effect.executable!="" ? " · Global" : "");enabled:effect.executable=="";checked:effect.selected;
                         activated=>{root.action("hdr-guard-effect",effect.id);}
@@ -684,6 +719,17 @@ export component Workbench inherits Window {
                         text:option.name+(option.executable!="" ? " · Global" : "");checked:option.selected;enabled:option.executable=="";activated=>{root.action("hdr-guard-device",option.id);}
                     }
                     Label {text:"Previous settings return when you switch away. Auto HDR manages game HDR separately. Available power plans depend on your PC.";wrap:word-wrap;color:Paint.muted;}
+                    Rule {}
+                    Technical {text:"CONTROLLER SHORTCUTS";color:Paint.accent;}
+                    for binding[i] in root.game-pad: HorizontalLayout {
+                        spacing:6px;
+                        Label {text:binding.name+" · "+binding.executable;horizontal-stretch:1;overflow:elide;}
+                        first-button := ComboBox {model:root.game-buttons;width:85px;}
+                        Label {text:"+";}
+                        second-button := ComboBox {model:root.game-buttons;current-index:i + 2;width:85px;}
+                        KeyButton {text:"Assign";activated=>{root.action("hdr-guard-pad",""+i+"|"+first-button.current-index+"|"+second-button.current-index);}}
+                        KeyButton {text:binding.selected ? "Reset" : "Disable";enabled:binding.selected || (root.game-scope!="" && root.game-inherit);activated=>{root.action("hdr-guard-pad-reset",binding.id);}}
+                    }
                     Rule {}
                     Technical {text:"BACKGROUND APPLICATION";color:Paint.accent;}
                     HorizontalLayout {spacing:8px;

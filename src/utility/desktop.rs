@@ -7,6 +7,7 @@ use std::{
     collections::VecDeque,
     path::PathBuf,
     ptr::{null, null_mut},
+    time::{Duration, Instant},
 };
 use windows_sys::{
     Win32::{
@@ -21,17 +22,26 @@ const CLASS: *const u16 = w!("RockyKit.Tools.v1");
 const TEXT: u32 = 13;
 unsafe extern "system" fn dispatch(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if msg == WM_CLIPBOARDUPDATE || msg == WM_HOTKEY {
-        let event = if msg == WM_CLIPBOARDUPDATE {
-            "clip-update"
-        } else if w == 1 {
-            "pin-now"
+        let event = match (msg, w) {
+            (WM_CLIPBOARDUPDATE, _) => "clip-update",
+            (WM_HOTKEY, 1) => "pin-now",
+            (WM_HOTKEY, 2) => "preview-selected",
+            (WM_HOTKEY, 3) => "clip-paste",
+            _ => return 0,
+        };
+        let target = if event == "clip-paste" {
+            PasteTarget::current()
         } else {
-            "preview-selected"
+            None
         };
         CLIENT.with(|slot| {
             if let Some(weak) = slot.borrow().as_ref() {
-                let _ =
-                    weak.upgrade_in_event_loop(move |ui| ui.invoke_action(event.into(), "".into()));
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    if event != "clip-paste" || target.is_some() && target == PasteTarget::current()
+                    {
+                        ui.invoke_action(event.into(), "".into())
+                    }
+                });
             }
         });
         return 0;
@@ -46,63 +56,136 @@ impl Drop for Clipboard {
         }
     }
 }
-fn copied(hwnd: HWND) -> Option<String> {
-    unsafe {
-        if OpenClipboard(hwnd) == 0 {
-            return None;
-        }
-        let _close = Clipboard;
-        for marker in [
-            w!("ExcludeClipboardContentFromMonitorProcessing"),
-            w!("CanIncludeInClipboardHistory"),
-            w!("Clipboard Viewer Ignore"),
-        ] {
-            if IsClipboardFormatAvailable(RegisterClipboardFormatW(marker)) != 0 {
+impl Clipboard {
+    fn open(hwnd: HWND) -> Option<Self> {
+        (unsafe { OpenClipboard(hwnd) } != 0).then(|| Self)
+    }
+    fn copied(&self) -> Option<String> {
+        unsafe {
+            for marker in [
+                w!("ExcludeClipboardContentFromMonitorProcessing"),
+                w!("CanIncludeInClipboardHistory"),
+                w!("CanUploadToCloudClipboard"),
+                w!("Clipboard Viewer Ignore"),
+            ] {
+                if IsClipboardFormatAvailable(RegisterClipboardFormatW(marker)) != 0 {
+                    return None;
+                }
+            }
+            let mem = GetClipboardData(TEXT);
+            if mem.is_null() {
                 return None;
             }
+            let n = GlobalSize(mem) / 2;
+            if n == 0 || n > 16385 {
+                return None;
+            }
+            let p = GlobalLock(mem).cast::<u16>();
+            if p.is_null() {
+                return None;
+            }
+            let data = std::slice::from_raw_parts(p, n);
+            let text =
+                String::from_utf16_lossy(&data[..data.iter().position(|&c| c == 0).unwrap_or(n)]);
+            GlobalUnlock(mem);
+            (!text.is_empty()).then_some(text)
         }
-        let mem = GetClipboardData(TEXT);
-        if mem.is_null() {
-            return None;
+    }
+    fn plain(&self, s: &str) -> bool {
+        let text = s.encode_utf16().chain([0]).collect::<Vec<_>>();
+        unsafe {
+            let mem = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2);
+            if mem.is_null() {
+                return false;
+            }
+            let p = GlobalLock(mem).cast::<u16>();
+            if p.is_null() {
+                GlobalFree(mem);
+                return false;
+            }
+            p.copy_from_nonoverlapping(text.as_ptr(), text.len());
+            GlobalUnlock(mem);
+            if EmptyClipboard() == 0 || SetClipboardData(TEXT, mem).is_null() {
+                GlobalFree(mem);
+                return false;
+            }
+            true
         }
-        let n = GlobalSize(mem) / 2;
-        if n == 0 || n > 16385 {
-            return None;
-        }
-        let p = GlobalLock(mem).cast::<u16>();
-        if p.is_null() {
-            return None;
-        }
-        let data = std::slice::from_raw_parts(p, n);
-        let text =
-            String::from_utf16_lossy(&data[..data.iter().position(|&c| c == 0).unwrap_or(n)]);
-        GlobalUnlock(mem);
-        (!text.is_empty()).then_some(text)
     }
 }
-fn plain(hwnd: HWND, s: &str) -> bool {
-    let text = s.encode_utf16().chain([0]).collect::<Vec<_>>();
-    unsafe {
-        if OpenClipboard(hwnd) == 0 {
+
+// Wait briefly for the shortcut keys to come up. Cancel if focus or clipboard
+// ownership changes before the paste. The pending request holds no text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PasteTarget {
+    foreground: usize,
+    focus: usize,
+    sequence: u32,
+}
+impl PasteTarget {
+    fn current() -> Option<Self> {
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let foreground = GetForegroundWindow();
+            if foreground.is_null()
+                || GetGUIThreadInfo(0, &mut info) == 0
+                || info.hwndActive != foreground
+                || info.hwndFocus.is_null()
+                || !info.hwndMenuOwner.is_null()
+            {
+                return None;
+            }
+            Some(Self {
+                foreground: foreground as usize,
+                focus: info.hwndFocus as usize,
+                sequence: GetClipboardSequenceNumber(),
+            })
+        }
+    }
+    fn paste(self, hwnd: HWND) -> bool {
+        let Some(clipboard) = Clipboard::open(hwnd) else {
+            return false;
+        };
+        if Self::current() != Some(self) {
             return false;
         }
-        let _close = Clipboard;
-        let mem = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2);
-        if mem.is_null() {
+        let Some(s) = clipboard.copied() else {
+            return false;
+        };
+        if Self::current() != Some(self) || !clipboard.plain(&s) {
             return false;
         }
-        let p = GlobalLock(mem).cast::<u16>();
-        if p.is_null() {
-            GlobalFree(mem);
+        let target = Self {
+            sequence: unsafe { GetClipboardSequenceNumber() },
+            ..self
+        };
+        drop(clipboard);
+        if Self::current() != Some(target) {
             return false;
         }
-        p.copy_from_nonoverlapping(text.as_ptr(), text.len());
-        GlobalUnlock(mem);
-        if EmptyClipboard() == 0 || SetClipboardData(TEXT, mem).is_null() {
-            GlobalFree(mem);
-            return false;
+        let key = |code, flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: code,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        };
+        let keys = [
+            key(VK_CONTROL, 0),
+            key(VK_V, 0),
+            key(VK_V, KEYEVENTF_KEYUP),
+            key(VK_CONTROL, KEYEVENTF_KEYUP),
+        ];
+        unsafe {
+            SendInput(keys.len() as u32, keys.as_ptr(), size_of::<INPUT>() as i32)
+                == keys.len() as u32
         }
-        true
     }
 }
 
@@ -110,6 +193,9 @@ fn plain(hwnd: HWND, s: &str) -> bool {
 pub(crate) struct Desktop {
     hwnd: HWND,
     clip: bool,
+    paste: bool,
+    pending: Option<(PasteTarget, Instant)>,
+    release: slint::Timer,
     pin: bool,
     preview: bool,
     items: VecDeque<(String, bool)>,
@@ -140,6 +226,32 @@ fn set_pin(window: HWND, enabled: bool) -> bool {
     }
 }
 impl Desktop {
+    fn try_paste(&mut self, ui: &Workbench) {
+        let Some((target, start)) = self.pending.take() else {
+            return;
+        };
+        if start.elapsed() > Duration::from_secs(2) || PasteTarget::current() != Some(target) {
+            return;
+        }
+        if [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_V]
+            .iter()
+            .any(|v| unsafe { GetAsyncKeyState(*v as i32) } < 0)
+        {
+            self.pending = Some((target, start));
+            let weak = ui.as_weak();
+            self.release.start(
+                slint::TimerMode::SingleShot,
+                Duration::from_millis(40),
+                move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.invoke_action("clip-paste-ready".into(), "".into());
+                    }
+                },
+            );
+        } else if !target.paste(self.hwnd) {
+            ui.set_notice("Plain paste unavailable for this clipboard or application.".into());
+        }
+    }
     fn release_pins(&mut self) {
         for (hwnd, pid) in self.pinned.drain(..) {
             if owner(hwnd) == pid {
@@ -213,6 +325,7 @@ impl Desktop {
     }
     pub(crate) fn show(&self, ui: &Workbench) {
         ui.set_clip_enabled(self.clip);
+        ui.set_paste_enabled(self.paste);
         ui.set_pin_enabled(self.pin);
         ui.set_explorer_enabled(self.preview);
         if ui.get_page() == "system"
@@ -244,7 +357,11 @@ impl Desktop {
         }
     }
     pub(crate) fn action(&mut self, ui: &Workbench, a: &str, v: &str) -> Option<PathBuf> {
-        if matches!(a, "clip-toggle" | "pin-toggle" | "preview-toggle") && !self.init(ui) {
+        if matches!(
+            a,
+            "clip-toggle" | "clip-paste-toggle" | "pin-toggle" | "preview-toggle"
+        ) && !self.init(ui)
+        {
             ui.set_notice("Desktop listener unavailable.".into());
             return None;
         }
@@ -261,10 +378,13 @@ impl Desktop {
                     "Copied text may contain secrets. Keep up to 20 items in memory while the Workbench is open? Turning this off clears all entries.",
                 ) {
                     self.clip = unsafe { AddClipboardFormatListener(self.hwnd) } != 0;
+                    if !self.clip {
+                        ui.set_notice("Text history unavailable.".into());
+                    }
                 }
             }
             "clip-update" if self.clip => {
-                if let Some(s) = copied(self.hwnd) {
+                if let Some(s) = Clipboard::open(self.hwnd).and_then(|c| c.copied()) {
                     self.insert(s)
                 } else {
                     return None;
@@ -277,7 +397,7 @@ impl Desktop {
                         entry.1 = !entry.1
                     } else {
                         ui.set_notice(
-                            if plain(self.hwnd, &entry.0) {
+                            if Clipboard::open(self.hwnd).is_some_and(|c| c.plain(&entry.0)) {
                                 "Plain text ready to paste with Ctrl+V."
                             } else {
                                 "Clipboard busy."
@@ -287,18 +407,30 @@ impl Desktop {
                     }
                 }
             }
-            "pin-toggle" | "preview-toggle" => {
-                let (key, id, flag) = if a == "pin-toggle" {
-                    (b'T', 1, &mut self.pin)
-                } else {
-                    (32, 2, &mut self.preview)
+            "clip-paste" | "clip-paste-ready" if self.paste => {
+                if a == "clip-paste" {
+                    self.pending = PasteTarget::current().map(|target| (target, Instant::now()));
+                }
+                self.try_paste(ui);
+                return None;
+            }
+            "pin-toggle" | "preview-toggle" | "clip-paste-toggle" => {
+                let (key, id, flag) = match a {
+                    "pin-toggle" => (VK_T, 1, &mut self.pin),
+                    "preview-toggle" => (VK_SPACE, 2, &mut self.preview),
+                    _ => (VK_V, 3, &mut self.paste),
                 };
                 if *flag {
                     unsafe {
                         UnregisterHotKey(self.hwnd, id);
                     }
                     *flag = false;
-                } else {
+                } else if id != 3
+                    || super::confirm(
+                        "Enable plain paste?",
+                        "Ctrl+Alt+V will replace clipboard formatting with plain text and paste into the active window. This shortcut works without enabling history.",
+                    )
+                {
                     *flag = unsafe {
                         RegisterHotKey(
                             self.hwnd,
@@ -311,6 +443,10 @@ impl Desktop {
                         ui.set_notice("Shortcut already in use.".into())
                     }
                 }
+                if !self.paste {
+                    self.pending = None;
+                    self.release.stop();
+                }
                 if !self.pin {
                     self.release_pins()
                 }
@@ -320,7 +456,7 @@ impl Desktop {
             _ => return None,
         }
         self.show(ui);
-        if !self.preview && !self.clip && !self.pin {
+        if !self.preview && !self.clip && !self.pin && !self.paste {
             self.close()
         }
         None
@@ -340,6 +476,9 @@ impl Desktop {
             }
             if self.preview {
                 UnregisterHotKey(self.hwnd, 2);
+            }
+            if self.paste {
+                UnregisterHotKey(self.hwnd, 3);
             }
             DestroyWindow(self.hwnd);
             UnregisterClassW(CLASS, GetModuleHandleW(null()));
@@ -405,6 +544,40 @@ fn selected() -> Option<PathBuf> {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pending_paste_is_bound_to_focus_and_clipboard() {
+        let paste = super::PasteTarget {
+            foreground: 8,
+            focus: 12,
+            sequence: 2,
+        };
+        assert!(
+            paste
+                != super::PasteTarget {
+                    sequence: 3,
+                    ..paste
+                }
+        );
+        assert!(paste != super::PasteTarget { focus: 13, ..paste });
+        assert!(
+            paste
+                != super::PasteTarget {
+                    foreground: 9,
+                    ..paste
+                }
+        );
+    }
+    #[test]
+    fn pinned_entries_are_never_evicted_for_new_copies() {
+        let mut h = super::Desktop::default();
+        for i in 0..20 {
+            h.insert(i.to_string());
+            h.items[0].1 = true;
+        }
+        h.insert("new".into());
+        assert_eq!(h.items.len(), 20);
+        assert!(h.items.iter().all(|v| v.1));
+    }
     #[test]
     fn history_deduplicates_and_keeps_pins() {
         let mut h = super::Desktop::default();

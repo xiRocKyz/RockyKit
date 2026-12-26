@@ -6,7 +6,7 @@ use image::{
 };
 use sha2::{Digest, Sha256, Sha512};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs::{self, File},
     io::{Read, Write},
     os::windows::fs::MetadataExt,
@@ -83,6 +83,16 @@ impl Tree {
         d: u32,
         cancel: &AtomicBool,
     ) -> Option<()> {
+        self.visit(base, p, d, cancel, None)
+    }
+    fn visit(
+        &mut self,
+        base: &Path,
+        p: &Path,
+        d: u32,
+        cancel: &AtomicBool,
+        image_output: Option<&Path>,
+    ) -> Option<()> {
         if d > 32 || fs::symlink_metadata(p).ok()?.file_attributes() & SKIP != 0 {
             return None;
         }
@@ -97,8 +107,21 @@ impl Tree {
                 continue;
             }
             if m.is_dir() {
-                self.read(base, &entry.path(), d + 1, cancel)?
+                if image_output.is_some_and(|out| same_path(out, &entry.path())) {
+                    continue;
+                }
+                self.visit(base, &entry.path(), d + 1, cancel, image_output)?
             } else if m.is_file() {
+                if image_output.is_some() {
+                    if crate::exports::FileKind::of(&entry.path())
+                        != Some(crate::exports::FileKind::Image)
+                    {
+                        continue;
+                    }
+                    if self.files.len() >= 10_000 {
+                        return None;
+                    }
+                }
                 let relative = entry.path().strip_prefix(base).ok()?.to_owned();
                 self.names += relative.as_os_str().len();
                 if self.names > 6 << 20 {
@@ -119,6 +142,7 @@ pub(super) fn compare(left: &Path, right: &Path, cancel: &AtomicBool) -> Report 
         );
     }
     let mut rows = vec![];
+    let mut same = vec![];
     let mut matches = 0;
     let mut diff = 0;
     let mut buf = vec![0; 128 * 1024];
@@ -141,6 +165,13 @@ pub(super) fn compare(left: &Path, right: &Path, cancel: &AtomicBool) -> Report 
                 ) {
                     (Some(l), Some(r)) if l == r => {
                         matches += 1;
+                        if same.len() < 250 {
+                            same.push(Row::file(
+                                format!("Identical · {}", key.display()),
+                                &left.join(key),
+                                n,
+                            ));
+                        }
                         continue;
                     }
                     (Some(_), Some(_)) => ("Content differs", left, n),
@@ -150,7 +181,7 @@ pub(super) fn compare(left: &Path, right: &Path, cancel: &AtomicBool) -> Report 
             _ => continue,
         };
         diff += 1;
-        if rows.len() < 500 {
+        if rows.len() < 250 {
             rows.push(Row::file(
                 format!("{label} · {}", key.display()),
                 &root.join(key),
@@ -158,9 +189,10 @@ pub(super) fn compare(left: &Path, right: &Path, cancel: &AtomicBool) -> Report 
             ))
         }
     }
+    rows.extend(same);
     Report {
         summary: format!(
-            "{matches} matching · {diff} differences or unreadable files · first 500 shown"
+            "{matches} matching · {diff} differences or unreadable files · up to 250 of each shown"
         ),
         rows,
     }
@@ -168,22 +200,76 @@ pub(super) fn compare(left: &Path, right: &Path, cancel: &AtomicBool) -> Report 
 
 pub(super) struct Batch {
     pub files: Vec<PathBuf>,
+    pub source: Option<PathBuf>,
     pub destination: PathBuf,
     pub logo: Option<PathBuf>,
     pub edge: u32,
     pub quality: u8,
     pub format: String,
 }
+fn same_path(a: &Path, b: &Path) -> bool {
+    a == b
+        || a.as_os_str().as_encoded_bytes().len() == b.as_os_str().as_encoded_bytes().len()
+            && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+fn ordinary_dir(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.file_attributes() & SKIP == 0)
+}
+// Construct the relative tree one level at a time so that a pre-existing
+// junction in an export directory cannot redirect later writes elsewhere.
+fn export_dir(root: &Path, parent: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut dir = root.to_owned();
+    for component in parent.components() {
+        let Component::Normal(part) = component else {
+            return None;
+        };
+        dir.push(part);
+        if !ordinary_dir(&dir) && (fs::create_dir(&dir).is_err() || !ordinary_dir(&dir)) {
+            return None;
+        }
+    }
+    Some(dir)
+}
 impl Batch {
-    pub fn run(self, stop: &AtomicBool) -> Report {
-        if self.files.is_empty()
-            || self.files.len() > 250
+    pub fn run(mut self, stop: &AtomicBool) -> Report {
+        if self.source.is_none() && (self.files.is_empty() || self.files.len() > 250)
             || self.edge > 8192
             || !(1..=100).contains(&self.quality)
+            || !matches!(self.format.as_str(), "jpg" | "webp" | "png")
         {
             return Report::message(
                 "Choose up to 250 images, an edge up to 8192 and quality 1–100.",
             );
+        }
+        if let Some(source) = self.source.take() {
+            if !ordinary_dir(&source) || !ordinary_dir(&self.destination) {
+                return Report::message("Choose folders without links or offline placeholders.");
+            }
+            let (Ok(source), Ok(output)) = (
+                fs::canonicalize(source),
+                fs::canonicalize(&self.destination),
+            ) else {
+                return Report::message("Folders are unavailable.");
+            };
+            if same_path(&source, &output) {
+                return Report::message("Choose a separate output directory.");
+            }
+            let mut tree = Tree::default();
+            if tree
+                .visit(&source, &source, 0, stop, Some(&output))
+                .is_none()
+            {
+                return Report::message(
+                    "Choose a readable folder with up to 10,000 images and 50,000 total entries.",
+                );
+            }
+            if tree.files.is_empty() {
+                return Report::message("No supported images found.");
+            }
+            self.source = Some(source);
+            self.destination = output;
+            self.files = tree.files.into_keys().collect();
         }
         let logo = if let Some(path) = &self.logo {
             let Ok((img, _)) = crate::images::decode(path, stop) else {
@@ -194,21 +280,31 @@ impl Batch {
             None
         };
         let mut done = 0;
-        let mut seen = BTreeSet::new();
-        for path in &self.files {
+        for input in &self.files {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let Some(stem) = path.file_stem() else {
+            let Some(stem) = input.file_stem() else {
                 continue;
+            };
+            let (source, dir) = if let Some(base) = &self.source {
+                let Some(dir) = input
+                    .parent()
+                    .and_then(|p| export_dir(&self.destination, p))
+                else {
+                    continue;
+                };
+                (base.join(input), dir)
+            } else {
+                (input.clone(), self.destination.clone())
             };
             let mut name = stem.to_owned();
             name.push(format!("-export.{}", self.format));
-            let dest = self.destination.join(name);
-            if !seen.insert(dest.clone()) || dest.exists() {
+            let dest = dir.join(name);
+            if dest.exists() {
                 continue;
             }
-            let Ok((mut image, _)) = crate::images::decode(path, stop) else {
+            let Ok((mut image, _)) = crate::images::decode(&source, stop) else {
                 continue;
             };
             if self.edge > 0 && image.width().max(image.height()) > self.edge {
@@ -220,7 +316,7 @@ impl Batch {
                 let y = image.height() - mark.height();
                 overlay(&mut image, &mark, x.into(), y.into());
             }
-            let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&self.destination) else {
+            let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&dir) else {
                 break;
             };
             let result = match self.format.as_str() {
@@ -259,7 +355,8 @@ mod tests {
         fs::write(b.path().join("x"), "b").unwrap();
         fs::write(a.path().join("y"), "").unwrap();
         let r = compare(a.path(), b.path(), &stop);
-        assert_eq!(r.rows.len(), 2);
+        assert_eq!(r.rows.len(), 3);
+        assert!(r.rows.iter().any(|r| r.title == "Identical · same"));
         assert!(r.summary.contains("1 matching"));
         let r = checksum(
             &a.path().join("same"),
@@ -277,6 +374,7 @@ mod tests {
         let batch = || {
             Batch {
                 files: vec![p.clone()],
+                source: None,
                 destination: dir.path().to_owned(),
                 logo: Some(p.clone()),
                 edge: 16,
@@ -291,5 +389,35 @@ mod tests {
             (16, 8)
         );
         assert!(batch().summary.contains("0 of 1"))
+    }
+    #[test]
+    fn bulk_folder_preserves_hierarchy_and_excludes_nested_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("output");
+        fs::create_dir(&out).unwrap();
+        fs::create_dir(dir.path().join("album")).unwrap();
+        for file in ["a.png", "album/a.png", "output/existing.png"] {
+            image::RgbImage::new(2, 2)
+                .save(dir.path().join(file))
+                .unwrap();
+        }
+        let run = |destination: PathBuf| {
+            Batch {
+                source: Some(dir.path().to_owned()),
+                files: vec![],
+                destination,
+                logo: None,
+                edge: 0,
+                quality: 90,
+                format: "png".into(),
+            }
+            .run(&false.into())
+        };
+        assert!(run(out.clone()).summary.contains("2 of 2"));
+        assert!(out.join("a-export.png").is_file() && out.join("album/a-export.png").is_file());
+        assert!(!out.join("output").exists());
+        assert!(run(out).summary.contains("0 of 2"));
+        assert!(run(dir.path().to_owned()).summary.contains("separate"));
+        assert!(export_dir(dir.path(), Path::new("..")).is_none());
     }
 }

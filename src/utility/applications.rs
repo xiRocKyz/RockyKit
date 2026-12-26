@@ -1,5 +1,8 @@
 use super::{Report, Row, confirm};
 use std::{
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
     ptr::{null, null_mut},
@@ -7,7 +10,8 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::LocalFree,
-    System::Registry::*,
+    Storage::FileSystem::{FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT, GetDriveTypeW},
+    System::{Registry::*, WindowsProgramming::DRIVE_FIXED},
     UI::Shell::{CommandLineToArgvW, ShellExecuteW},
 };
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -87,8 +91,70 @@ impl Key {
         self.string(name).map(|x| x.0).unwrap_or_default()
     }
 }
+// Only probe unambiguous local executable paths. Launchers, bare file
+// names and commands containing variables may resolve differently at logon.
+fn startup_executable(command: &str) -> Option<&Path> {
+    let command = command.trim_start();
+    let exe = if let Some(quoted) = command.strip_prefix('"') {
+        quoted.split_once('"')?.0
+    } else {
+        command.split_whitespace().next()?
+    };
+    let path = Path::new(exe);
+    (path.is_absolute()
+        && !exe.starts_with(['\\', '/'])
+        && !exe.contains(['%', '"'])
+        && path.extension()?.eq_ignore_ascii_case("exe"))
+    .then_some(path)
+}
+fn on_fixed_drive(path: &Path) -> bool {
+    let Some(std::path::Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    let std::path::Prefix::Disk(drive) = prefix.kind() else {
+        return false;
+    };
+    let root = [drive as u16, b':' as u16, b'\\' as u16, 0];
+    path.is_absolute() && unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+}
+fn sort_results(mut rows: Vec<Row>, startup: bool, query: &str) -> Report {
+    if startup {
+        rows.retain(|r| r.title.to_lowercase().contains(query));
+    }
+    let flagged = |row: &Row| row.detail.starts_with("Review · ");
+    rows.sort_by_cached_key(|r| (!flagged(r), r.title.to_lowercase()));
+    let summary = if startup {
+        format!(
+            "{} entries · {} to review · first 1,000 registrations",
+            rows.len(),
+            rows.iter().filter(|r| flagged(r)).count()
+        )
+    } else {
+        format!("{} entries · up to 1,000 matches shown", rows.len())
+    };
+    Report { summary, rows }
+}
+fn mark_sign_in(rows: &mut [Row], seen: &mut HashMap<u64, usize>, command: &str, missing: bool) {
+    let index = rows.len() - 1;
+    if missing {
+        rows[index].detail = "Review · executable missing".into();
+        return;
+    }
+    let command = command.trim();
+    if command.is_empty() {
+        return;
+    }
+    let mut digest = DefaultHasher::new();
+    command.hash(&mut digest);
+    if let Some(other) = seen.insert(digest.finish(), index) {
+        for i in [other, index] {
+            rows[i].detail = "Review · duplicate sign-in command".into();
+        }
+    }
+}
 pub(super) fn list(startup: bool, filter: &str, stop: &AtomicBool) -> Report {
     let mut rows = Vec::new();
+    let mut seen = HashMap::new();
     let query = filter.trim().to_lowercase();
     for (scope, hive, path) in if startup {
         [
@@ -118,12 +184,12 @@ pub(super) fn list(startup: bool, filter: &str, stop: &AtomicBool) -> Report {
                 break;
             };
             if startup {
-                if name.is_empty()
-                    || !name.to_lowercase().contains(&query)
-                    || parent.string(&name).is_none()
-                {
+                if name.is_empty() {
                     continue;
                 }
+                let Some((command, _)) = parent.string(&name) else {
+                    continue;
+                };
                 let button = match scope {
                     "User" if name != "RockyKit HDR" => "Disable",
                     "Paused" => "Restore",
@@ -141,7 +207,15 @@ pub(super) fn list(startup: bool, filter: &str, stop: &AtomicBool) -> Report {
                     value: scope.into(),
                     button: button.into(),
                     ..Default::default()
-                })
+                });
+                if scope != "Paused" {
+                    let missing = startup_executable(&command).is_some_and(|p| {
+                        on_fixed_drive(p)
+                            && std::fs::symlink_metadata(p)
+                                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    });
+                    mark_sign_in(&mut rows, &mut seen, &command, missing)
+                }
             } else if let Some(k) = Key::open(parent.0, &name) {
                 let title = k.read("DisplayName");
                 if title.is_empty() || !title.to_lowercase().contains(&query) {
@@ -159,11 +233,7 @@ pub(super) fn list(startup: bool, filter: &str, stop: &AtomicBool) -> Report {
             }
         }
     }
-    rows.sort_by_cached_key(|r| r.title.to_lowercase());
-    Report {
-        summary: format!("{} entries · up to 1,000 matches shown", rows.len()),
-        rows,
-    }
+    sort_results(rows, startup, &query)
 }
 pub(super) fn windows(startup: bool) {
     let url = wide(if startup {
@@ -263,35 +333,135 @@ fn package(key: &str) -> Option<Key> {
         &format!(r"{base}\{name}"),
     )
 }
-pub(super) fn review(key: &str) -> Report {
-    let Some(k) = package(key) else {
-        return Report::message("This entry is no longer installed. Refresh the list.");
-    };
-    let title = k.read("DisplayName");
-    let mut rows = vec![Row {
-        title: title.clone(),
-        key: key.into(),
-        detail: "Review the registered uninstaller before launching it.".into(),
-        button: "Uninstall…".into(),
-        ..Default::default()
-    }];
-    let mut folders = vec![PathBuf::from(k.read("InstallLocation"))];
-    if !title.is_empty()
-        && !title.contains(['\\', '/', ':'])
-        && !matches!(title.as_str(), "." | "..")
+// Keep the candidate locations in this utility's draft. The uninstall key
+// normally disappears as soon as the registered uninstaller completes.
+#[derive(Default)]
+pub(super) struct Review {
+    key: String,
+    title: String,
+    folders: Vec<PathBuf>,
+}
+fn app_directory(p: &Path) -> bool {
+    if !on_fixed_drive(p)
+        || p.components().count() < 3
+        || p.components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
     {
-        for var in ["LOCALAPPDATA", "APPDATA", "ProgramData"] {
-            if let Some(path) = std::env::var_os(var) {
-                folders.push(PathBuf::from(path).join(&title))
+        return false;
+    }
+    if [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ]
+    .iter()
+    .filter_map(std::env::var_os)
+    .any(|var| {
+        p.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .eq_ignore_ascii_case(&var.to_string_lossy())
+    }) {
+        return false;
+    }
+    std::fs::symlink_metadata(p).is_ok_and(|m| {
+        m.is_dir()
+            && m.file_attributes() & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) == 0
+    })
+}
+impl Review {
+    pub(super) fn open(&mut self, key: &str) -> Report {
+        let Some(k) = package(key) else {
+            return Report::message("This entry is no longer installed. Refresh the list.");
+        };
+        let title = k.read("DisplayName");
+        let mut folders = vec![PathBuf::from(
+            k.read("InstallLocation").trim().trim_matches('"'),
+        )];
+        if !title.is_empty()
+            && !title.contains(['\\', '/', ':'])
+            && !matches!(title.as_str(), "." | "..")
+        {
+            for var in ["LOCALAPPDATA", "APPDATA", "ProgramData"] {
+                if let Some(path) = std::env::var_os(var) {
+                    let path = PathBuf::from(path).join(&title);
+                    if !folders.contains(&path) {
+                        folders.push(path)
+                    }
+                }
             }
         }
+        *self = Self {
+            key: key.to_owned(),
+            title,
+            folders,
+        };
+        self.show(true, false)
     }
-    for p in folders {
-        if p.is_absolute() && !p.starts_with(r"\\") && p.is_dir() {
-            rows.push(Row::file("Possible app folder".into(), &p, 0));
+    pub(super) fn refresh(&self) -> Report {
+        if self.key.is_empty() {
+            return Report::message("Choose Review beside an application first.");
         }
+        let registered = package(&self.key).is_some_and(|k| k.read("DisplayName") == self.title);
+        self.show(registered, true)
     }
-    Report{summary:"Check these possible locations again after uninstalling. Other programs may share them. No folders are deleted.".into(),rows}
+    fn show(&self, registered: bool, rechecked: bool) -> Report {
+        let mut rows = vec![Row {
+            title: self.title.clone(),
+            detail: if registered {
+                "Registration found. Check folders after uninstall."
+            } else {
+                "Original desktop registration no longer found."
+            }
+            .into(),
+            button: "Recheck".into(),
+            ..Default::default()
+        }];
+        if registered {
+            rows.push(Row {
+                title: "Registered uninstaller".into(),
+                key: self.key.clone(),
+                detail: "Review the command before launching it.".into(),
+                button: "Uninstall…".into(),
+                ..Default::default()
+            });
+        }
+        let mut count = 0;
+        for path in self.folders.iter().filter(|p| app_directory(p)) {
+            count += 1;
+            let mut row = Row::file("Possible app folder".into(), path, 0);
+            row.value.clear();
+            rows.push(row);
+            if rechecked && let Ok(entries) = std::fs::read_dir(path) {
+                for entry in entries.take(16).flatten() {
+                    if let Ok(m) = entry.metadata()
+                        && m.is_file()
+                        && m.file_attributes()
+                            & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE)
+                            == 0
+                    {
+                        rows.push(Row::file(
+                            entry.file_name().to_string_lossy().into_owned(),
+                            &entry.path(),
+                            m.len(),
+                        ));
+                    }
+                }
+            }
+        }
+        let summary = if rechecked {
+            format!(
+                "{count} possible folders · first 16 entries per folder checked. Review shared files in Explorer."
+            )
+        } else {
+            "Choose Recheck after uninstalling to inspect remaining files. No folders are deleted."
+                .into()
+        };
+        Report { summary, rows }
+    }
 }
 fn parse_uninstall(raw: &str) -> Option<(PathBuf, Vec<String>)> {
     if raw.trim().is_empty() || raw.len() > 8192 {
@@ -385,6 +555,55 @@ pub(super) fn uninstall(key: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sign_in_review_sorts_evidence_first_without_arguments() {
+        assert_eq!(
+            startup_executable(r#""D:\My App\helper.exe" --private"#),
+            Some(Path::new(r"D:\My App\helper.exe"))
+        );
+        for exe in [
+            r"helper.exe --tray",
+            r"\\server\share\helper.exe",
+            r"%APPDATA%\helper.exe",
+            r"C:\My App\helper.exe",
+        ] {
+            assert!(startup_executable(exe).is_none())
+        }
+        let mut rows = vec![];
+        let mut seen = HashMap::new();
+        for (name, cmd, missing) in [
+            ("Alpha", "ok", false),
+            ("One", "helper --private", false),
+            ("Two", "helper --private", false),
+            ("Zulu", "missing", true),
+        ] {
+            rows.push(Row {
+                title: name.into(),
+                ..Default::default()
+            });
+            mark_sign_in(&mut rows, &mut seen, cmd, missing);
+        }
+        let report = sort_results(rows, true, "");
+        assert_eq!(report.rows.last().unwrap().title, "Alpha");
+        assert!(report.rows[0].detail.contains("duplicate"));
+        assert!(report.rows[2].detail.contains("missing"));
+        assert!(report.rows.iter().all(|r| !r.detail.contains("private")));
+    }
+    #[test]
+    fn recheck_keeps_the_folder_after_registration_disappears() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("leftover.txt");
+        std::fs::write(&file, b"sample").unwrap();
+        let review = Review {
+            key: "no registered app".into(),
+            title: "Sample".into(),
+            folders: vec![directory.path().to_path_buf()],
+        };
+        let report = review.refresh();
+        assert!(report.rows.iter().any(|r| r.title == "leftover.txt"));
+        assert!(!report.rows.iter().any(|r| r.button == "Uninstall…"));
+        assert!(file.exists());
+    }
     #[test]
     fn validates_without_running_commands() {
         assert!(parse_uninstall(r#"cmd /c start"#).is_none());

@@ -132,6 +132,7 @@ pub(crate) struct Guard {
     pub controller: u16,
     pub close: Option<(String, bool)>,
     held: u16,
+    bindings: [u16; 2],
     effects: super::effects::Effects,
     keyboard: HHOOK,
     mouse: HHOOK,
@@ -144,19 +145,32 @@ impl Guard {
     pub fn controller_press(&mut self) -> u16 {
         use ::windows::Win32::UI::Input::XboxController::*;
         let mut state = XINPUT_STATE::default();
-        let mask = if unsafe { XInputGetState(0, &mut state) } == 0
-            && state.Gamepad.wButtons.0 & XINPUT_GAMEPAD_BACK.0 != 0
-        {
-            state.Gamepad.wButtons.0 & self.controller
+        let buttons = if unsafe { XInputGetState(0, &mut state) } == 0 {
+            state.Gamepad.wButtons.0
         } else {
             0
         };
+        self.pressed(buttons)
+    }
+    fn pressed(&mut self, buttons: u16) -> u16 {
+        use ::windows::Win32::UI::Input::XboxController::*;
+        let mut mask = 0;
+        for (binding, command) in self
+            .bindings
+            .iter()
+            .zip([XINPUT_GAMEPAD_Y.0, XINPUT_GAMEPAD_X.0])
+        {
+            if *binding != 0 && buttons & *binding == *binding {
+                mask |= command;
+            }
+        }
         let pressed = mask & !self.held;
         self.held = mask;
         pressed
     }
     pub fn clear(&mut self) {
         self.controller = 0;
+        self.bindings = [0; 2];
         self.close = None;
         self.held = 0;
         FILTER.with(|slot| *slot.borrow_mut() = None);
@@ -184,11 +198,15 @@ impl Guard {
             .find_map(|a| a.strip_prefix("close:"))
             .map(|p| (p.to_owned(), actions.iter().any(|a| a == "reopen")));
         use ::windows::Win32::UI::Input::XboxController::*;
-        if actions.iter().any(|a| a == "pad-hdr") {
-            self.controller |= XINPUT_GAMEPAD_Y.0
-        }
-        if actions.iter().any(|a| a == "pad-pause") {
-            self.controller |= XINPUT_GAMEPAD_X.0
+        for (index, (key, _)) in super::choices::PAD.iter().enumerate() {
+            if let Some(pair) = actions
+                .iter()
+                .find(|s| super::channel(s) == *key)
+                .and_then(|s| super::choices::chord(s))
+            {
+                self.bindings[index] = pair;
+                self.controller |= [XINPUT_GAMEPAD_Y.0, XINPUT_GAMEPAD_X.0][index];
+            }
         }
         let applied = self.effects.start(window, &actions, prefs);
         let (global, local) = prefs.game_mode.rules(path, || *known);
@@ -248,6 +266,21 @@ mod tests {
         guard.clear();
         assert!(guard.keyboard.is_null() && guard.mouse.is_null());
         FILTER.with(|slot| assert!(slot.borrow().is_none()));
+    }
+    #[test]
+    fn custom_controller_pairs_trigger_once_per_press() {
+        use ::windows::Win32::UI::Input::XboxController::*;
+        let mut guard = Guard::default();
+        let pair = XINPUT_GAMEPAD_START.0 | XINPUT_GAMEPAD_A.0;
+        guard.bindings = [pair, XINPUT_GAMEPAD_LEFT_SHOULDER.0 | XINPUT_GAMEPAD_B.0];
+        assert_eq!(guard.pressed(XINPUT_GAMEPAD_A.0), 0);
+        assert_eq!(guard.pressed(pair), XINPUT_GAMEPAD_Y.0);
+        assert_eq!(guard.pressed(pair), 0);
+        assert_eq!(guard.pressed(0), 0);
+        assert_eq!(guard.pressed(pair), XINPUT_GAMEPAD_Y.0);
+        assert_eq!(guard.pressed(guard.bindings[1]), XINPUT_GAMEPAD_X.0);
+        guard.clear();
+        assert_eq!(guard.pressed(pair), 0);
     }
     #[test]
     fn matches_only_configured_chords_and_preserves_key_pairing() {

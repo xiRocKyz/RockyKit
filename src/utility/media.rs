@@ -76,6 +76,51 @@ pub(super) fn duration(exe: &Path, path: &Path, stop: &AtomicBool) -> Result<f64
         .filter(|d| *d > 0. && *d <= 86400.)
         .ok_or("Cannot determine duration. Choose a clip of up to 24 hours.")
 }
+pub(super) fn still(
+    path: &Path,
+    kind: FileKind,
+    ms: Option<u64>,
+    stop: &AtomicBool,
+) -> Result<image::DynamicImage> {
+    let temp = tempfile::Builder::new()
+        .suffix(".png")
+        .tempfile()
+        .map_err(|_| FAILED)?;
+    let limit = Instant::now() + Duration::from_secs(20);
+    if kind == FileKind::Pdf {
+        let renderer = exports::engine("poppler", "Library/bin", "pdftoppm")
+            .map_err(|_| "PDF preview requires the optional Poppler component.")?;
+        crate::pdf_poppler::render(&renderer, path, temp.path(), "1", "1024", stop, limit)
+            .map_err(|_| "Cannot preview this PDF.")?;
+    } else {
+        let exe = binary()?;
+        let mut cmd = command(&exe);
+        if kind == FileKind::Video {
+            let pos = match ms {
+                Some(n) => format!("{}.{:03}", n / 1000, n % 1000),
+                None => format!("{:.3}", duration(&exe, path, stop).unwrap_or(0.) * 0.25),
+            };
+            cmd.args(["-ss", &pos]);
+        }
+        input(&mut cmd, path);
+        if kind == FileKind::Video {
+            cmd.args([
+                "-an",
+                "-vf",
+                "scale=960:540:force_original_aspect_ratio=decrease",
+            ]);
+        } else {
+            cmd.args(["-filter_complex","[0:a:0]atrim=duration=15,aresample=8000,aformat=channel_layouts=mono,showwavespic=s=960x180:colors=0xBCFF43[wave]","-map","[wave]"]);
+        }
+        cmd.args(["-frames:v", "1", "-threads", "1", "-update", "1"])
+            .arg(temp.path());
+        exports::run_process_bounded(&mut cmd, temp.path(), 4 * 1024 * 1024, stop, limit)
+            .map_err(|_| "Could not preview the selected media.")?;
+    }
+    crate::images::decode(temp.path(), stop)
+        .map(|(img, _)| img)
+        .map_err(|_| "No preview at this position.")
+}
 fn bitrate(mib: u32, seconds: f64) -> Result<String> {
     let rate = (f64::from(mib) * 8388.608 * 0.975 / seconds - 128.).floor();
     if !(1..=16384).contains(&mib) || !(80.0..=200000.).contains(&rate) {
@@ -325,6 +370,7 @@ fn preview(items: &[Cue], timing: subtitles::Timing) -> Report {
             let end = timing.apply(cue.end);
             let time = |n| subtitles::timestamp(n, true);
             Row {
+                key: start.to_string(),
                 title: cue.text.clone(),
                 detail: format!("{}  →  {} – {}", time(cue.start), time(start), time(end)),
                 value: if end <= start {
@@ -381,6 +427,22 @@ pub(super) fn output(
 impl Session {
     pub(super) fn media(&mut self, ui: &Workbench, action: &str, value: &str) {
         let tool = ui.get_util_id().to_string();
+        if tool == "util-sync" {
+            ui.set_util_image(Default::default());
+            if action == "util-reference" {
+                if let Some(path) = FileKind::Video.pick_file() {
+                    ui.set_reference_name(
+                        path.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .as_ref()
+                            .into(),
+                    );
+                    self.reference = Some(path);
+                }
+                return;
+            }
+        }
         if action == "util-media-pick" {
             let Some(file) = (match tool.as_str() {
                 "util-sync" => FileKind::Subtitle.pick_file(),
@@ -437,6 +499,50 @@ impl Session {
         let Some(path) = self.source.clone() else {
             return;
         };
+        if action == "util-frame" && job.tool == "util-sync" {
+            use slint::ComponentHandle;
+            use std::sync::atomic::Ordering;
+            let Some(reference) = self.reference.clone() else {
+                return;
+            };
+            let Some(i) = value.parse::<usize>().ok().filter(|&i| i < self.cues.len()) else {
+                return;
+            };
+            let Ok(t) = job.timing() else {
+                ui.set_util_status("Check the offset and scale.".into());
+                return;
+            };
+            let mut report = preview(&self.cues, t);
+            let start = t.apply(self.cues[i].start);
+            report.summary = format!(
+                "{} · {}",
+                subtitles::timestamp(start, true),
+                self.cues[i].text
+            );
+            let weak = ui.as_weak();
+            self.worker(ui, move |stop| {
+                match still(&reference, FileKind::Video, Some(start), stop) {
+                    Ok(img) => {
+                        let pixels = img.into_rgba8();
+                        let done = stop.clone();
+                        let _ = weak.upgrade_in_event_loop(move |ui| {
+                            if !done.load(Ordering::Acquire) {
+                                ui.set_util_image(slint::Image::from_rgba8(
+                                    slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                                        pixels.as_raw(),
+                                        pixels.width(),
+                                        pixels.height(),
+                                    ),
+                                ))
+                            }
+                        });
+                    }
+                    Err(message) => report.summary = message.into(),
+                }
+                report
+            });
+            return;
+        }
         if action != "util-media-run" {
             if job.tool == "util-sync" {
                 match job.timing() {
@@ -514,6 +620,8 @@ mod tests {
             .unwrap();
         assert!(status.success());
         let stop = AtomicBool::new(false);
+        assert!(still(&src, FileKind::Video, Some(100), &stop).is_ok());
+        assert!(still(&src, FileKind::Audio, None, &stop).is_ok());
         std::fs::copy(&src, dir.path().join("copy.mp4")).unwrap();
         assert_eq!(
             crate::utility::similar::scan(dir.path(), &stop).rows.len(),

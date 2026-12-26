@@ -87,3 +87,9 @@ Windows 11 build 22631, Core i7-9700K, approximately 32 GiB system RAM. Stable R
 | 3 | 267 ms | 63.4 MiB | 94.2 MiB | 0 ms |
 
 PowerShell timed Start-Process to MainWindowTitle becoming RockyKit, polling at 20 ms. After 750 ms settling time it sampled the process CPU counter twice two seconds apart. This includes launcher overhead. The first run used an already active OS file cache. Cold boot, first presented frame, sustained idle CPU/GPU, frame pacing, installed footprint and installer size await measurement. The observed working set and repeated launches exceed the 60 MB and 250 ms targets. Profile renderer initialization and compare software rendering before changing defaults.
+
+## Utility expansion
+
+A local optimized Windows build with 30 System utilities was launched with a hidden startup window and allowed four seconds to settle. Over the following 12.01 seconds, Windows reported 0 ms of process CPU time, 9.07 MiB of private memory and a 31.94 MiB working set for the Workbench. This was one idle sample. The CPU counter has finite resolution. The existing tray process, media playback, jobs and external components were excluded.
+
+Folder jobs process one image at a time. Clipboard history, plain paste, window pinning, Explorer preview, audio cycling and playback wake requests are opt-in. The storage warning uses a five-minute interval only when enabled. Windows events drive device and power changes. The controller timer runs only while a matching profile has controller actions and the game is focused.

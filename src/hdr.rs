@@ -66,6 +66,8 @@ pub struct Preferences {
     pub mode: Mode,
     pub fullscreen_video: bool,
     pub streaming_sites: BTreeSet<StreamingSite>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub audio_keys: bool,
     pub shortcuts: bool,
     #[cfg(windows)]
     pub shortcut_keys: hdr_core::shortcut::Shortcuts,

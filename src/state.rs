@@ -527,6 +527,12 @@ impl State {
                     "pin-toggle" | "pin-now" | "preview-toggle" | "preview-selected"
                 ) =>
             {
+                if a == "preview-selected" && ui.get_util_busy() {
+                    ui.set_notice(
+                        "Finish the current utility task before opening Quick Preview.".into(),
+                    );
+                    return;
+                }
                 if let Some(p) = self.desktop.action(ui, a, value) {
                     self.go(ui, "util-preview");
                     ui.window().set_minimized(false);

@@ -72,6 +72,7 @@ const GAME_FOCUS: u32 = WM_APP + 14;
 const MODE_LIBRARY_READY: u32 = WM_APP + 15;
 const GUARD_STATUS: u32 = WM_APP + 16;
 const SOURCE_STATUS: u32 = WM_APP + 17;
+const AUDIO_STATUS: u32 = WM_APP + 22;
 const TRAY_ICON: u32 = 1;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1; // shellapi.h combines NIN_SELECT with NINF_KEY.
 const DEBOUNCE: usize = 1;
@@ -100,6 +101,9 @@ const SWITCH_NUVIO: u32 = 24;
 const SWITCH_GAME: u32 = 25;
 const SWITCH_RULES: u32 = 26;
 const AUDIO_MENU: u32 = 27;
+const SWITCH_AUDIO_KEYS: u32 = 28;
+const CYCLE_OUTPUT: u32 = 29;
+const CYCLE_MIC: u32 = 30;
 const FIRST_SITE: u32 = 32;
 const FIRST_MODE: u32 = 48;
 const FIRST_PAUSE: u32 = 56;
@@ -130,9 +134,11 @@ thread_local! {
     static AGENT_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
     static CURRENT_STATUS: Cell<Status> = const { Cell::new(Status::Watching) };
     static SOURCES:Cell<usize>=const{Cell::new(0)};
+    static DISPLAY_RESULT:Cell<usize>=const{Cell::new(0)};
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static EVENT_PENDING: Cell<bool> = const { Cell::new(false) };
     static SHORTCUT_MASK: Cell<u8> = const { Cell::new(0) };
+    static AUDIO_READY: Cell<bool> = const { Cell::new(false) };
     static GUARD_FAILED: Cell<bool> = const { Cell::new(false) };
     static GUARD_ENABLED: Cell<bool> = const { Cell::new(false) };
 }
@@ -185,6 +191,14 @@ const SDR: usize = 128;
 const UNKNOWN: usize = 256;
 const LAUNCH: usize = 512;
 const DELAY: usize = 1024;
+const MANUAL: usize = 1 << 11;
+const REFUSED: usize = 1 << 12;
+const TIMEOUT: usize = 1 << 13;
+const INVENTORY: usize = 1 << 14;
+const EXISTING: usize = 1 << 15;
+const RESTORE: usize = 1 << 16;
+const GAME_BACKGROUND: usize = 1 << 17;
+const ALWAYS: usize = 1 << 18;
 fn describe(flags: usize) -> String {
     [
         (GAME, "Game profile"),
@@ -198,6 +212,14 @@ fn describe(flags: usize) -> String {
         (REQUIRE_FULLSCREEN, "Waiting for fullscreen"),
         (SDR, "SDR detected"),
         (UNKNOWN, "Video format unknown"),
+        (ALWAYS, "Always HDR mode"),
+        (GAME_BACKGROUND, "Game still running in the background"),
+        (EXISTING, "HDR already enabled outside RockyKit"),
+        (MANUAL, "Keeping your manual display change"),
+        (REFUSED, "Windows refused the display change"),
+        (TIMEOUT, "Display did not confirm the change in time"),
+        (INVENTORY, "Windows could not list displays"),
+        (RESTORE, "Previous display state not restored"),
     ]
     .into_iter()
     .filter_map(|(mask, name)| (flags & mask != 0).then_some(name))
@@ -223,6 +245,23 @@ pub(super) fn sources() -> String {
         return String::new();
     }
     describe(flags)
+}
+pub(crate) fn audio_ready() -> bool {
+    let hwnd = window();
+    let mut result = 0;
+    !hwnd.is_null()
+        && unsafe {
+            SendMessageTimeoutW(
+                hwnd,
+                AUDIO_STATUS,
+                0,
+                0,
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                120,
+                &mut result,
+            )
+        } != 0
+        && result != 0
 }
 pub(super) fn shortcuts_ready() -> bool {
     let hwnd = window();
@@ -296,6 +335,7 @@ fn needs_tray(prefs: &Preferences, startup: bool, workbench: bool) -> bool {
     prefs.enabled
         || prefs.game_mode.enabled
         || prefs.rules.enabled
+        || prefs.audio_keys
         || prefs.shortcuts
         || startup
         || workbench
@@ -719,8 +759,10 @@ impl Drop for ProcessWatch {
     }
 }
 
+mod awake;
 mod background;
 struct Agent {
+    awake: awake::Awake,
     background: Vec<background::Session>,
     hwnd: HWND,
     guard: super::game_mode::Guard,
@@ -908,6 +950,12 @@ impl Agent {
 
     fn configure(&mut self) {
         self.configure_game_library();
+        if AUDIO_READY.replace(false) {
+            unsafe {
+                UnregisterHotKey(self.hwnd, CYCLE_OUTPUT as i32);
+                UnregisterHotKey(self.hwnd, CYCLE_MIC as i32);
+            }
+        }
         let desired = if self.prefs.shortcuts && !self.stopping {
             self.prefs.shortcut_keys.resolved()
         } else {
@@ -945,6 +993,18 @@ impl Agent {
                 }
             }
         }
+        if self.prefs.audio_keys && !self.stopping {
+            unsafe {
+                let mods = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+                if RegisterHotKey(self.hwnd, CYCLE_OUTPUT as i32, mods, 0x78) != 0 {
+                    if RegisterHotKey(self.hwnd, CYCLE_MIC as i32, mods, 0x79) != 0 {
+                        AUDIO_READY.set(true)
+                    } else {
+                        UnregisterHotKey(self.hwnd, CYCLE_OUTPUT as i32);
+                    }
+                }
+            }
+        }
         self.bound_keys = desired;
         SHORTCUT_MASK.set(failed);
         self.rtx_video = self.prefs.rtx_video && hdr_win::registry::rtx_video_hdr() == Some(true);
@@ -963,8 +1023,9 @@ impl Agent {
         self.guard.clear();
         self.events
             .configure(self.hwnd, &self.prefs.rules, self.stopping, TRAY_ICON);
+        self.awake.configure(self.hwnd, &self.prefs, self.stopping);
         self.configure_game_mode();
-        if self.tracking() {
+        if self.tracking() || self.awake.applications {
             if self.show_hook.is_none() {
                 self.show_hook = Hook::with_callback(EVENT_OBJECT_SHOW, 0, Some(on_window_show));
             }
@@ -1001,8 +1062,10 @@ impl Agent {
         });
         self.foreground = null_mut();
         if self.tracking() {
-            self.remember_foreground();
-            self.remember_visible_windows();
+            self.remember_foreground()
+        }
+        if self.tracking() || self.awake.applications {
+            self.remember_visible_windows()
         }
     }
 
@@ -1033,6 +1096,10 @@ impl Agent {
         unsafe { EnumWindows(Some(collect), (&raw mut scan) as LPARAM) };
         let mut seen = BTreeSet::new();
         for (window, owner) in scan.windows {
+            self.awake.attach(self.hwnd, owner, &self.prefs);
+            if !self.tracking() {
+                continue;
+            }
             let existing = self.watches.iter().find(|watch| watch.pid == owner);
             if existing.is_some_and(|watch| watch.player == Some(Player::Nuvio))
                 || existing.is_none() && seen.insert(owner)
@@ -1204,6 +1271,7 @@ impl Agent {
         let mut wanted: BTreeSet<_> = self.after_exit.keys().cloned().collect();
         let mut nuvio_format_unavailable = false;
         let mut watch_nuvio_labels = false;
+        let mut movie = false;
         let mut sources = if self.after_exit.is_empty() { 0 } else { DELAY };
         for watch in &mut self.watches {
             if watch.prelaunch {
@@ -1232,6 +1300,7 @@ impl Agent {
                     let mut playback =
                         format_signal(watch.window, player, !self.prefs.video_labels_disabled);
                     let observed_nuvio = playback.nuvio_video;
+                    movie |= observed_nuvio || playback.transfer == Some(true);
                     let pipe = watch
                         .playback_signal
                         .filter(|_| player != Player::Nuvio || observed_nuvio);
@@ -1316,6 +1385,7 @@ impl Agent {
                     };
                     wants
                 });
+            movie |= hdr_video;
             if (game_id.is_some() || automatic_game || hdr_video) && visible {
                 watch.monitor = monitor
                     .or_else(|| display::for_window(watch.window))
@@ -1326,11 +1396,15 @@ impl Agent {
                     if game {
                         sources |= if automatic_game { STEAM } else { GAME }
                     }
+                    if game && watch.window != self.foreground {
+                        sources |= GAME_BACKGROUND
+                    }
                     watch.game_triggered |= game;
                     wanted.insert(gdi.clone());
                 }
             }
         }
+        self.awake.playback(movie);
         SOURCES.set(sources);
         if watch_nuvio_labels != self.nuvio_playback_timer {
             self.nuvio_playback_timer = watch_nuvio_labels
@@ -1384,6 +1458,7 @@ impl Agent {
             }
             return;
         }
+        DISPLAY_RESULT.set(0);
         self.prelaunching = prelaunch;
         self.demand = wanted;
         let mode = if !self.prefs.enabled || self.paused || self.stopping {
@@ -1392,12 +1467,16 @@ impl Agent {
             self.prefs.mode
         };
         let always = mode != Mode::Automatic;
+        if always {
+            DISPLAY_RESULT.set(ALWAYS);
+        }
         if !always && !prelaunch && self.demand.is_empty() && self.ownership.is_empty() {
             self.ownership.retain_requests(&BTreeSet::new());
             self.set_status(idle);
             return;
         }
         let Ok(displays) = display::list() else {
+            DISPLAY_RESULT.set(DISPLAY_RESULT.get() | INVENTORY);
             self.set_status(Status::Error);
             return;
         };
@@ -1446,12 +1525,27 @@ impl Agent {
                         eprintln!("Windows refused the HDR request (error {code}).");
                         #[cfg(not(test))]
                         let _ = code;
+                        DISPLAY_RESULT
+                            .set(DISPLAY_RESULT.get() | REFUSED | if enable { 0 } else { RESTORE });
                         failed = true;
                         self.ownership
                             .finished(&display.stable_id, operation, false, now);
                     }
                 }
             } else {
+                if wanted {
+                    let id = &display.stable_id;
+                    let note = if self.ownership.manual_override.contains(id) {
+                        MANUAL
+                    } else if display.enabled && !self.ownership.leases.contains_key(id) {
+                        EXISTING
+                    } else if self.ownership.refused.contains(id) {
+                        REFUSED
+                    } else {
+                        0
+                    };
+                    DISPLAY_RESULT.set(DISPLAY_RESULT.get() | note);
+                }
                 active |= wanted && display.enabled;
             }
         }
@@ -1463,6 +1557,12 @@ impl Agent {
                 active |= *action == Action::Enable;
             },
         );
+        if !pending.is_empty() {
+            DISPLAY_RESULT.set(DISPLAY_RESULT.get() | TIMEOUT);
+        }
+        if !always && !prelaunch && self.demand.is_empty() && !self.ownership.is_empty() {
+            DISPLAY_RESULT.set(DISPLAY_RESULT.get() | RESTORE);
+        }
         failed |= !pending.is_empty();
         self.set_status(
             if failed
@@ -1593,6 +1693,7 @@ impl Agent {
             }
             SWITCH_HDR => self.change_settings(Preferences::toggle_hdr),
             SWITCH_GAME => self.change_settings(|p| p.game_mode.enabled = !p.game_mode.enabled),
+            SWITCH_AUDIO_KEYS => self.change_settings(|p| p.audio_keys = !p.audio_keys),
             SWITCH_RULES => self.change_settings(|p| p.rules.enabled = !p.rules.enabled),
             SWITCH_STARTUP if Preferences::path().as_deref() == Some(&self.prefs_path) => {
                 match startup::set(!startup::enabled()) {
@@ -1749,7 +1850,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     if msg == STATUS {
         return CURRENT_STATUS.get() as LRESULT;
     } else if msg == SOURCE_STATUS {
-        return SOURCES.get() as LRESULT;
+        return (SOURCES.get() | DISPLAY_RESULT.get()) as LRESULT;
+    } else if msg == AUDIO_STATUS {
+        return AUDIO_READY.get() as LRESULT;
     } else if msg == GUARD_STATUS {
         return GUARD_FAILED.get() as LRESULT;
     } else if msg == SHORTCUT_STATUS {
@@ -2022,6 +2125,13 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
         submenu(menu, w!("Preferences"), |menu| {
             item(
                 menu,
+                SWITCH_AUDIO_KEYS,
+                "Audio shortcuts",
+                Some(prefs.audio_keys),
+                true,
+            );
+            item(
+                menu,
                 SWITCH_RULES,
                 "Automation",
                 Some(prefs.rules.enabled),
@@ -2144,6 +2254,7 @@ pub fn run(path: &Path) -> io::Result<()> {
         guard: Default::default(),
         events: Default::default(),
         deferred_power: false,
+        awake: Default::default(),
         background: Vec::new(),
         guard_window: null_mut(),
         mode_games: None,
@@ -2225,6 +2336,12 @@ pub fn run(path: &Path) -> io::Result<()> {
                 }
             }
             WM_HOTKEY
+                if AUDIO_READY.get()
+                    && matches!(message.wParam as u32, CYCLE_OUTPUT | CYCLE_MIC) =>
+            {
+                crate::utility::audio::cycle(message.wParam as u32 == CYCLE_OUTPUT)
+            }
+            WM_HOTKEY
                 if SHORTCUTS.iter().enumerate().any(|(index, command)| {
                     message.wParam == *command as usize && agent.hotkeys & (1 << index) != 0
                 }) =>
@@ -2239,12 +2356,18 @@ pub fn run(path: &Path) -> io::Result<()> {
                 let window = message.wParam as HWND;
                 let process = pid(window);
                 if process != 0 {
+                    agent.awake.attach(agent.hwnd, process, &agent.prefs);
+                    if !agent.tracking() {
+                        continue;
+                    }
                     agent.remember_window(window, process);
                     if agent.watches.iter().any(|watch| watch.pid == process) {
                         agent.schedule(false);
                     }
                 }
             }
+            awake::MEDIA_CHANGED => agent.awake.changed(message.wParam != 0),
+            awake::APP_EXIT => agent.awake.reap(),
             events::UNPLUG => agent.events.pause(),
             events::BATTERY => {
                 if agent.guard.temporary_power() {
@@ -2307,6 +2430,7 @@ pub fn run(path: &Path) -> io::Result<()> {
     agent.refresh(true);
     drop(agent);
     tray_icon(hwnd, Status::Watching, NIM_DELETE);
+    AUDIO_READY.set(false);
     AGENT_WINDOW.set(null_mut());
     unsafe { DestroyWindow(hwnd) };
     Ok(())
@@ -2324,6 +2448,8 @@ mod tests {
     #[test]
     fn diagnostic_reasons_are_static_and_composable() {
         assert_eq!(describe(0), "");
+        assert!(describe(ALWAYS | REFUSED).contains("Windows refused"));
+        assert!(describe(GAME_BACKGROUND | MANUAL).contains("manual display change"));
         assert_eq!(describe(STEAM | SDR), "HDR-ready Steam game · SDR detected");
     }
     #[test]
@@ -2440,6 +2566,11 @@ mod tests {
         let mut only_game = Preferences::default();
         only_game.game_mode.enabled = true;
         assert!(needs_tray(&only_game, false, false));
+        let audio = Preferences {
+            audio_keys: true,
+            ..Default::default()
+        };
+        assert!(needs_tray(&audio, false, false));
         let mut rules = Preferences::default();
         rules.rules.enabled = true;
         assert!(needs_tray(&rules, false, false));

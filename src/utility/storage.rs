@@ -14,6 +14,8 @@ use std::{
 };
 use windows_sys::Win32::Storage::FileSystem::*;
 
+mod recycle;
+
 const SKIP: u32 = FILE_ATTRIBUTE_REPARSE_POINT
     | FILE_ATTRIBUTE_OFFLINE
     | FILE_ATTRIBUTE_RECALL_ON_OPEN
@@ -142,9 +144,13 @@ pub(super) fn digest(
     buf: &mut [u8],
     stop: &AtomicBool,
 ) -> Option<[u8; 32]> {
-    let mut f = OpenOptions::new()
+    let mut f = ordinary(path, FILE_SHARE_READ)?;
+    sha256(&mut f, size, buf, stop)
+}
+fn ordinary(path: &Path, sharing: u32) -> Option<fs::File> {
+    let f = OpenOptions::new()
         .read(true)
-        .share_mode(FILE_SHARE_READ)
+        .share_mode(sharing)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN)
         .open(path)
         .ok()?;
@@ -152,8 +158,14 @@ pub(super) fn digest(
     if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0
         || info.nNumberOfLinks != 1
         || info.dwFileAttributes & SKIP != 0
-        || f.metadata().ok()?.len() != size
+        || !f.metadata().ok()?.is_file()
     {
+        return None;
+    }
+    Some(f)
+}
+fn sha256(f: &mut fs::File, size: u64, buf: &mut [u8], stop: &AtomicBool) -> Option<[u8; 32]> {
+    if buf.is_empty() || f.metadata().ok()?.len() != size {
         return None;
     }
     let mut hash = Sha256::new();
@@ -162,12 +174,89 @@ pub(super) fn digest(
         if stop.load(Ordering::Relaxed) {
             return None;
         }
-        let n = buf.len().min(left as usize);
+        let n = (buf.len() as u64).min(left) as usize;
         f.read_exact(&mut buf[..n]).ok()?;
         hash.update(&buf[..n]);
         left -= n as u64;
     }
     Some(hash.finalize().into())
+}
+fn hex(digest: &[u8; 32]) -> String {
+    use std::fmt::Write;
+    let mut result = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(&mut result, "{byte:02x}");
+    }
+    result
+}
+pub(super) struct Selection {
+    selected: PathBuf,
+    retained: PathBuf,
+    key: String,
+}
+pub(super) fn selection(ui: &crate::Workbench, index: usize) -> Option<Selection> {
+    use slint::Model;
+    if ui.get_util_id() != "util-duplicates" {
+        return None;
+    }
+    let rows = ui.get_util_rows();
+    let row = rows.row_data(index)?;
+    if row.key.len() != 64 {
+        return None;
+    }
+    let kept = rows
+        .iter()
+        .find(|item| item.key == row.key && item.detail != row.detail)?;
+    if !super::confirm(
+        "Move one duplicate to the Recycle Bin?",
+        &format!(
+            "Move this file to the Recycle Bin?\n\n{}\n\nKeep this matching copy\n\n{}\n\nBoth files will be verified again.",
+            row.detail, kept.detail
+        ),
+    ) {
+        return None;
+    }
+    Some(Selection {
+        selected: PathBuf::from(row.detail.as_str()),
+        retained: PathBuf::from(kept.detail.as_str()),
+        key: row.key.to_string(),
+    })
+}
+impl Selection {
+    fn verified(&self, stop: &AtomicBool) -> Option<(fs::File, fs::File)> {
+        if self.selected == self.retained || self.key.len() != 64 || stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        // Keep both files write-locked and prevent changes to the retained name
+        // until the shell finishes. Hard links are excluded by ordinary().
+        let mut retained = ordinary(&self.retained, FILE_SHARE_READ)?;
+        let mut selected = ordinary(&self.selected, FILE_SHARE_READ | FILE_SHARE_DELETE)?;
+        let size = retained.metadata().ok()?.len();
+        if size == 0 {
+            return None;
+        }
+        let mut buffer = vec![0; 128 * 1024];
+        let digest = sha256(&mut retained, size, &mut buffer, stop)?;
+        if hex(&digest) != self.key || sha256(&mut selected, size, &mut buffer, stop)? != digest {
+            return None;
+        }
+        Some((retained, selected))
+    }
+    pub(super) fn recycle(self, stop: &AtomicBool) -> Report {
+        if !recycle::local_file(&self.retained) || !recycle::local_file(&self.selected) {
+            return Report::message("Only ordinary files on fixed local drives can be recycled.");
+        }
+        let Some((_retained, selected)) = self.verified(stop) else {
+            return Report::message(
+                "A file changed or is unavailable. Scan again before recycling.",
+            );
+        };
+        if !stop.load(Ordering::Acquire) && recycle::one(&self.selected, &selected, stop).is_ok() {
+            Report::message("Moved one copy to the Recycle Bin. Scan again to refresh the groups.")
+        } else {
+            Report::message("Could not confirm recycling. Check the folder and scan again.")
+        }
+    }
 }
 
 pub(super) fn scan(root: &Path, duplicates: bool, stop: &AtomicBool) -> Report {
@@ -200,16 +289,24 @@ pub(super) fn scan(root: &Path, duplicates: bool, stop: &AtomicBool) -> Report {
                     s.skipped += 1
                 }
             }
-            for paths in hashes.into_values().filter(|g| g.len() > 1) {
+            for (digest, paths) in hashes.into_iter().filter(|(_, g)| g.len() > 1) {
                 groups += 1;
                 let size = chunk[0].0;
                 extra = extra.saturating_add(size.saturating_mul((paths.len() - 1) as u64));
-                for path in paths.iter().take(500 - rows.len()) {
-                    rows.push(Row::file(
+                let shown = &paths[..paths.len().min(500 - rows.len())];
+                let key = if shown.len() >= 2 && shown.iter().all(|p| p.to_str().is_some()) {
+                    hex(&digest)
+                } else {
+                    String::new()
+                };
+                for path in shown {
+                    let mut row = Row::file(
                         format!("Group {groups}  ·  {} copies", paths.len()),
                         path,
                         size,
-                    ));
+                    );
+                    row.key = key.clone();
+                    rows.push(row);
                 }
             }
         }
@@ -278,6 +375,29 @@ pub(super) fn scan(root: &Path, duplicates: bool, stop: &AtomicBool) -> Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn verifies_both_files_against_original_without_deleting() {
+        let dir = tempfile::tempdir().unwrap();
+        let selected = dir.path().join("a");
+        let retained = dir.path().join("b");
+        fs::write(&selected, b"same").unwrap();
+        fs::write(&retained, b"same").unwrap();
+        let stop = AtomicBool::new(false);
+        let report = scan(dir.path(), true, &stop);
+        let mut choice = Selection {
+            selected,
+            retained,
+            key: report.rows[0].key.clone(),
+        };
+        assert_eq!(choice.key.len(), 64);
+        assert!(choice.verified(&stop).is_some());
+        fs::write(&choice.selected, b"diff").unwrap();
+        assert!(choice.verified(&stop).is_none());
+        fs::write(&choice.retained, b"diff").unwrap();
+        assert!(choice.verified(&stop).is_none());
+        choice.retained = choice.selected.clone();
+        assert!(choice.verified(&stop).is_none());
+    }
     #[test]
     fn ranks_subfolders_and_checks_equal_sizes_by_content() {
         let dir = tempfile::tempdir().unwrap();

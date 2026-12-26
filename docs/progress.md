@@ -231,3 +231,11 @@ On-demand desktop MP4 recording uses the optional FFmpeg component. Audio defaul
 ### Device and power automation
 
 Automation can pause the Windows media session on a selected output disconnect, warn once under 10 GiB on the system drive and use Power saver on battery. Each rule is opt-in. Device and power rules use Windows events. The storage check runs every five minutes only when enabled. Hardware information reuses two WMI connections per snapshot. All 107 Windows tests passed with synthetic recording tracks and media conversion fixtures.
+
+### Full utility checklist
+
+The [System guide](system-tools.md) covers 30 utilities across Windows management, desktop productivity, media and automation. Bulk processing accepts recursive folders. Exact duplicate results offer preview and one confirmed recycle after both copies are verified. Similar media remains review-only. Quick Preview supports PDF pages, video frames and audio waveforms with the optional components. Subtitle timing can show a reference frame. The screen tools capture the monitor under the pointer. Startup and post-uninstall checks are advisory. Audio cycling and plain paste are optional shortcuts. The tray can keep the system and display awake for recognized playback or a selected application until it exits. Game Mode adds selectable plans, monitors, pointer settings and controller bindings. The new preferences are optional and compatible with the existing v1 files. Release remains on hold.
+
+### Verification of the complete tool list
+
+Cargo formatting and the locked local build passed. The Windows suite ran serially with optional components and reported 124 passed, including navigation through all 30 utilities at 740 × 560, changing duplicate files, hardware queries and synthetic audio and video. No real clipboard data, microphone, desktop recording, uninstaller, recycle operation or live game input was used to test the new tools. Real device changes, controller bindings and per-game restoration still need a hardware session. The existing tray watcher can be restarted after playback.

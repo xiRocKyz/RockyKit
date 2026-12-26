@@ -13,7 +13,23 @@ type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 // Capture only after the user requests a snapshot. This buffer is shared with the preview.
 pub(super) fn snapshot() -> Option<Pixels> {
     unsafe {
-        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let mut point = windows_sys::Win32::Foundation::POINT::default();
+        if GetCursorPos(&mut point) == 0 {
+            return None;
+        }
+        let screen = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as _,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(screen, &mut info) == 0 {
+            return None;
+        }
+        let bounds = info.rcMonitor;
+        let (w, h) = (
+            bounds.right.checked_sub(bounds.left)?,
+            bounds.bottom.checked_sub(bounds.top)?,
+        );
         if w <= 0 || h <= 0 || w.checked_mul(h)? > 10_000_000 {
             return None;
         }
@@ -39,7 +55,9 @@ pub(super) fn snapshot() -> Option<Pixels> {
         let mut out = None;
         if !mem.is_null() && !bitmap.is_null() && !data.is_null() {
             let prev = SelectObject(mem, bitmap);
-            if !prev.is_null() && BitBlt(mem, 0, 0, w, h, dc, 0, 0, SRCCOPY) != 0 && GdiFlush() != 0
+            if !prev.is_null()
+                && BitBlt(mem, 0, 0, w, h, dc, bounds.left, bounds.top, SRCCOPY) != 0
+                && GdiFlush() != 0
             {
                 let src = std::slice::from_raw_parts(data.cast::<u8>(), (w * h * 4) as usize);
                 let mut pixels = Pixels::new(w as u32, h as u32);

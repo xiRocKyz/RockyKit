@@ -225,6 +225,13 @@ fn workbench_layouts_and_search() {
         hdr::game_mode::refresh(&ui, &mode);
         render("game-narrow");
         for (id, title) in [
+            ("util-info", "System Information"),
+            ("util-apps", "Uninstaller"),
+            ("util-startup", "Startup Manager"),
+            ("util-awake", "Keep Awake"),
+            ("util-locks", "File Locksmith"),
+            ("util-audio", "Audio Switcher"),
+            ("util-display", "Display Profiles"),
             ("util-storage", "Storage Analyzer"),
             ("util-duplicates", "Duplicate Finder"),
             ("util-schedule", "Scheduled Actions"),
@@ -253,8 +260,39 @@ fn workbench_layouts_and_search() {
             assert_eq!(ui.get_util_id(), id);
             assert_eq!(ui.get_util_choice(), title);
             assert_eq!(ui.get_system_tab(), "utilities");
+            assert!(!ui.get_util_hint().is_empty());
             render(id);
+            if id == "util-duplicates" {
+                let file = tmp.path().join("duplicate.txt");
+                std::fs::write(&file, "sample preview").unwrap();
+                let row = UtilityRow {
+                    title: "Group 1 · 2 copies".into(),
+                    detail: file.to_string_lossy().as_ref().into(),
+                    button: "Show".into(),
+                    key: "0".repeat(64).into(),
+                    value: "14 B".into(),
+                    ..Default::default()
+                };
+                ui.set_util_rows(slint::ModelRc::new(slint::VecModel::from(vec![row])));
+                ui.set_util_path("Sample folder".into());
+                ui.set_util_status("Sample results".into());
+                render("duplicate-list");
+                action("util-inspect", "0");
+                assert!(ui.get_inspecting());
+                action("util-back-results", "");
+                assert!(!ui.get_inspecting());
+                assert_eq!(ui.get_util_rows().row_count(), 1);
+                assert_eq!(ui.get_util_path(), "Sample folder");
+                assert_eq!(ui.get_util_status(), "Sample results");
+            }
         }
+        assert_eq!(
+            ui.get_util_choices().row_count(),
+            tools::SYSTEM_ACTIONS
+                .iter()
+                .filter(|a| a.0.starts_with("util-"))
+                .count()
+        );
         window.set_size(PhysicalSize::new(1180, 820));
     }
     action("go", "pdf-pages");

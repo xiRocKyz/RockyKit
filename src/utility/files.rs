@@ -188,9 +188,30 @@ fn apply(entries: &[Rename]) -> usize {
 pub(super) struct Batch {
     paths: Vec<PathBuf>,
     preview: Vec<Rename>,
+    debounce: slint::Timer,
 }
 impl Batch {
+    pub(super) fn edit(&mut self, ui: &crate::Workbench) {
+        use slint::ComponentHandle;
+        if self.paths.is_empty() {
+            return;
+        }
+        self.preview.clear();
+        ui.set_util_rows(Default::default());
+        ui.set_util_status("Updating preview…".into());
+        let weak = ui.as_weak();
+        self.debounce.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(300),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_action("util-rename-preview".into(), "".into());
+                }
+            },
+        );
+    }
     pub(super) fn action(&mut self, ui: &crate::Workbench, action: &str) {
+        self.debounce.stop();
         if action == "util-pick-batch" {
             let Some(mut paths) = rfd::FileDialog::new().pick_files() else {
                 return;

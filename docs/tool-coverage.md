@@ -275,7 +275,7 @@ Keep Awake and Scheduled Actions use one-shot Workbench timers. A scheduled laun
 
 ### Screen tools and automation
 
-Screen Colour Picker and Text Extractor share an on-demand primary display capture. The Workbench minimizes before capture and releases its preview on navigation. Automation uses the tray foreground hook. Up to 32 executable rules can keep the screen awake, pin windows or apply temporary input, power, audio and display choices. Game rules take priority over matching actions. The Automation switch is in tray Preferences.
+Screen Colour Picker and Text Extractor capture the monitor under the pointer on demand. The Workbench minimizes before capture and releases its preview on navigation. Automation uses the tray foreground hook. Up to 32 executable rules can keep the screen awake, pin windows or apply temporary input, power, audio and display choices. Game rules take priority over matching actions. The Automation switch is in tray Preferences.
 
 ### Windows management
 
@@ -283,7 +283,7 @@ System Information queries WMI on demand. Startup Manager can move user Run entr
 
 ### File and image utilities
 
-Folder Comparison checks file contents by relative path. File Checksum streams SHA-256 or SHA-512 and verifies expected digests. Bulk Image Processing resizes and converts up to 250 images sequentially, with an optional watermark. Existing destinations are preserved.
+Folder Comparison checks file contents by relative path. File Checksum streams SHA-256 or SHA-512 and verifies expected digests. Bulk Image Processing resizes and converts one image at a time with an optional watermark, up to 250 selected files or 10,000 in a folder tree. Existing destinations are preserved.
 
 ### Desktop utilities
 
@@ -299,4 +299,12 @@ On-demand desktop MP4 recording uses the optional FFmpeg component. Audio defaul
 
 ### Device and power automation
 
-Automation can pause the Windows media session on a selected output disconnect, warn once under 10 GiB on the system drive and use Power saver on battery. Each rule is opt-in. Device and power rules use Windows events. The storage check runs every five minutes only when enabled. Hardware information reuses two WMI connections per snapshot. All 107 Windows tests passed with synthetic recording tracks and media conversion fixtures.
+Automation can pause the Windows media session on a selected output disconnect, warn once under 10 GiB on the system drive and use Power saver on battery. Each rule is opt-in. Device and power rules use Windows events. The storage check runs every five minutes only when enabled. Hardware information reuses two WMI connections per snapshot. The Windows test suite includes synthetic recording tracks and media conversion fixtures.
+
+### Full utility checklist
+
+The [System guide](system-tools.md) covers 30 utilities across Windows management, desktop productivity, media and automation. Bulk processing accepts recursive folders. Exact duplicate results offer preview and one confirmed recycle after both copies are verified. Similar media remains review-only. Quick Preview supports PDF pages, video frames and audio waveforms with the optional components. Subtitle timing can show a reference frame. The screen tools capture the monitor under the pointer. Startup and post-uninstall checks are advisory. Audio cycling and plain paste are optional shortcuts. The tray can keep the system and display awake for recognized playback or a selected application until it exits. Game Mode adds selectable plans, monitors, pointer settings and controller bindings. The new preferences are optional and compatible with the existing v1 files. Release remains on hold.
+
+### Verification of the complete tool list
+
+Cargo formatting and the locked local build passed. The Windows suite ran serially with optional components and reported 124 passed, including navigation through all 30 utilities at 740 × 560, changing duplicate files, hardware queries and synthetic audio and video. No real clipboard data, microphone, desktop recording, uninstaller, recycle operation or live game input was used to test the new tools. Real device changes, controller bindings and per-game restoration still need a hardware session. The existing tray watcher can be restarted after playback.
