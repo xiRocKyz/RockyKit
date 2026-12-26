@@ -3,6 +3,7 @@ mod files;
 pub(crate) mod screens;
 mod storage;
 pub(crate) mod timing;
+mod vision;
 fn confirm(title: &str, text: &str) -> bool {
     rfd::MessageDialog::new()
         .set_title(title)
@@ -118,6 +119,8 @@ impl Session {
         ui.set_util_busy(false);
         ui.set_util_preview(false);
         ui.set_util_text("".into());
+        ui.set_util_image(Default::default());
+        ui.set_util_choice("".into());
         ui.set_util_find("".into());
         ui.set_util_replace("".into());
         ui.set_util_rows(ModelRc::default());
@@ -138,6 +141,7 @@ impl Session {
         else {
             return;
         };
+        ui.set_util_choice(choices[index].clone());
         ui.set_util_choices(ModelRc::new(VecModel::from(choices)));
         ui.set_util_index(index as i32);
         ui.set_util_id(id.into());
@@ -145,6 +149,8 @@ impl Session {
             ui.set_util_text("{n} - {name}".into())
         }
         ui.set_util_hint(match id {
+            "util-ocr"=>"Capture the primary screen, then drag over text in the preview. Windows OCR runs locally.",
+            "util-color"=>"Capture the primary screen, then click a pixel in the preview for its RGB and hex values.",
             "util-locks"=>"Check which applications Windows reports as using a file. Processes are left running.",
             "util-rename"=>"Use {name} for the original stem and {n} for a sequence. Find and replace applies to the stem. Extensions are preserved.",
             "util-awake"=>"Prevent automatic sleep or keep the display lit. Leave the minutes blank for no time limit. Closing the Workbench stops this request.",
@@ -212,6 +218,44 @@ impl Session {
             return;
         }
         match action {
+            "util-capture" => {
+                ui.set_util_image(Default::default());
+                ui.set_util_status("".into());
+                ui.set_util_busy(true);
+                let weak = ui.as_weak();
+                ui.window().set_minimized(true);
+                self.timer.start(
+                    slint::TimerMode::SingleShot,
+                    std::time::Duration::from_millis(1800),
+                    move || {
+                        if let Some(ui) = weak.upgrade() {
+                            if let Some(p) = vision::snapshot() {
+                                ui.set_util_image(slint::Image::from_rgba8(p))
+                            } else {
+                                ui.set_util_status(
+                                    "Capture unavailable. The limit is 10 megapixels.".into(),
+                                )
+                            }
+                            ui.set_util_busy(false);
+                            ui.window().set_minimized(false);
+                        }
+                    },
+                );
+            }
+            "util-read" => {
+                if let Some(p) = ui.get_util_image().to_rgba8() {
+                    if id == "util-color" {
+                        vision::read(&p, value, true).show(ui)
+                    } else {
+                        let coords = value.to_owned();
+                        self.worker(ui, move |_| vision::read(&p, &coords, false))
+                    }
+                }
+            }
+            "util-discard" => {
+                ui.set_util_image(Default::default());
+                ui.set_util_status("".into());
+            }
             "util-locks" => {
                 if let Some(p) = rfd::FileDialog::new().pick_file() {
                     ui.set_util_path(p.to_string_lossy().as_ref().into());

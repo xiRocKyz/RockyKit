@@ -8,6 +8,16 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-color",
+        "Screen Colour Picker",
+        "system color pixel hex rgb eyedropper",
+    ),
+    (
+        "util-ocr",
+        "Text Extractor",
+        "system OCR screen capture text recognition",
+    ),
+    (
         "util-locks",
         "File Locksmith",
         "system locked file windows process file in use delete",

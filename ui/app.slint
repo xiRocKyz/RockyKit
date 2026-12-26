@@ -73,7 +73,9 @@ export component Workbench inherits Window {
     in property <bool> hdr-available;
     in property <string> system-tab:"hdr";
     in property <[string]> util-choices;
-    in property <int> util-index;
+    in-out property <int> util-index;
+    in-out property <string> util-choice;
+    in property <image> util-image;
     in property <string> util-id;
     in property <string> util-hint;
     in property <string> util-path;
@@ -297,7 +299,7 @@ export component Workbench inherits Window {
                     spacing:Paint.gap;
                     HorizontalLayout {
                         spacing:14px;
-                        ComboBox {width:222px;model:root.util-choices;current-index:root.util-index;
+                        ComboBox {width:222px;model:root.util-choices;current-index<=>root.util-index;current-value<=>root.util-choice;
                             selected(name)=>{root.action("util-select",name);}
                         }
                         Label {text:root.util-hint;wrap:word-wrap;color:Paint.muted;horizontal-stretch:1;}
@@ -361,6 +363,34 @@ export component Workbench inherits Window {
                             KeyButton {text:"Rename…";primary:true;enabled:root.util-rows.length>0;activated=>{root.action("util-rename","");}}
                         }
                     }
+                    if root.util-id=="util-color" || root.util-id=="util-ocr": VerticalLayout {
+                        spacing:8px;
+                        HorizontalLayout {
+                            alignment:start;spacing:10px;
+                            KeyButton {text:"Capture in 2 seconds";primary:true;enabled:!root.util-busy;activated=>{root.action("util-capture","");}}
+                            KeyButton {text:"Discard";enabled:!root.util-busy;activated=>{root.action("util-discard","");}}
+                            KeyButton {text:"Copy result";enabled:!root.util-busy && root.util-status!="";activated=>{vision-result.select-all();vision-result.copy();}}
+                        }
+                        if root.util-image.width>0: Rectangle {
+                            height:self.width * root.util-image.height / max(1,root.util-image.width);
+                            Image {source:root.util-image;image-fit:fill;}
+                            area := TouchArea {
+                                enabled:!root.util-busy;
+                                mouse-cursor:crosshair;
+                                pointer-event(e)=>{
+                                    if e.kind==PointerEventKind.up && e.button==PointerEventButton.left {
+                                        root.action("util-read",""+(self.pressed-x/self.width)+","+(self.pressed-y/self.height)+","+(self.mouse-x/self.width)+","+(self.mouse-y/self.height));
+                                    }
+                                }
+                            }
+                            if area.pressed: Rectangle {
+                                x:min(area.pressed-x,area.mouse-x);y:min(area.pressed-y,area.mouse-y);
+                                width:max(2px,abs(area.mouse-x - area.pressed-x));height:max(2px,abs(area.mouse-y - area.pressed-y));
+                                border-color:Paint.accent;border-width:2px;background:Paint.accent.transparentize(85%);
+                            }
+                        }
+                        vision-result := TextEdit {read-only:true;text:root.util-status;height:root.util-id=="util-color" ? 52px : 128px;}
+                    }
                     if root.util-id=="util-storage" || root.util-id=="util-duplicates": HorizontalLayout {
                         spacing:8px;
                         KeyButton {text:"Choose folder…";enabled:!root.util-busy;activated=>{root.action("util-folder","");}}
@@ -369,7 +399,7 @@ export component Workbench inherits Window {
                         if root.util-id=="util-storage": KeyButton {text:"Cleanup";activated=>{root.action("go","sys-cleanup");}}
                     }
                     HorizontalLayout {
-                        Label {text:root.util-status;color:Paint.accent;wrap:word-wrap;horizontal-stretch:1;}
+                        if root.util-id!="util-ocr" && root.util-id!="util-color": Label {text:root.util-status;color:Paint.accent;wrap:word-wrap;horizontal-stretch:1;}
                         if root.util-busy: KeyButton {text:"Cancel";activated=>{root.action("util-cancel","");}}
                     }
                     if root.util-rows.length>0 && !root.util-preview: ListView {
