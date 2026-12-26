@@ -224,6 +224,17 @@ fn workbench_layouts_and_search() {
         assert_eq!(ui.get_cleanup_rows().row_count(), 0);
         hdr::game_mode::refresh(&ui, &mode);
         render("game-narrow");
+        for (id, title) in [
+            ("util-storage", "Storage Analyzer"),
+            ("util-duplicates", "Duplicate Finder"),
+            ("util-schedule", "Scheduled Actions"),
+            ("util-rename", "Batch Rename"),
+        ] {
+            action("util-select", title);
+            assert_eq!(ui.get_util_id(), id);
+            assert_eq!(ui.get_system_tab(), "utilities");
+            render(id);
+        }
         window.set_size(PhysicalSize::new(1180, 820));
     }
     action("go", "pdf-pages");

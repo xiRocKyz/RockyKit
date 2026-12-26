@@ -81,6 +81,10 @@ export component Workbench inherits Window {
     in property <bool> util-busy;
     in property <bool> util-preview;
     in-out property <string> util-text;
+    in-out property <string> util-find;
+    in-out property <string> util-replace;
+    in property <string> awake-label;
+    in property <string> schedule-label;
     in property <[UtilityRow]> util-rows;
     in property <bool> game-enabled;
     in property <bool> game-error;
@@ -312,6 +316,50 @@ export component Workbench inherits Window {
                         alignment:start;spacing:8px;
                         KeyButton {text:"Keep";primary:true;activated=>{root.action("util-keep","");}}
                         KeyButton {text:"Revert";activated=>{root.action("util-revert","");}}
+                    }
+                    if root.util-id=="util-awake" || root.util-id=="util-schedule": VerticalLayout {
+                        spacing:10px;
+                        HorizontalLayout {
+                            spacing:10px;
+                            Label {text:"Minutes";}
+                            InputField {hint:"1 – 1440";value<=>root.util-text;horizontal-stretch:1;}
+                        }
+                        if root.util-id=="util-awake": HorizontalLayout {
+                            alignment:start;spacing:8px;
+                            for kind in ["System","Display"]: KeyButton {text:"Keep "+kind+" awake";activated=>{root.action("util-awake",kind);}}
+                        }
+                        if root.util-id=="util-schedule": HorizontalLayout {
+                            alignment:start;spacing:8px;
+                            for kind in ["Lock","Sleep","Launch","Restart","Shut down"]: KeyButton {text:kind+"…";activated=>{root.action("util-schedule",kind);}}
+                        }
+                    }
+                    if root.awake-label!="": HorizontalLayout {
+                        Label {text:root.awake-label;horizontal-stretch:1;}
+                        KeyButton {text:"Stop keeping awake";activated=>{root.action("util-awake-stop","");}}
+                    }
+                    if root.schedule-label!="": HorizontalLayout {
+                        Label {text:root.schedule-label;horizontal-stretch:1;}
+                        KeyButton {text:"Cancel timer";activated=>{root.action("util-schedule-stop","");}}
+                    }
+                    if root.util-id=="util-locks": HorizontalLayout {
+                        spacing:10px;
+                        KeyButton {text:"Inspect file…";primary:true;enabled:!root.util-busy;activated=>{root.action("util-locks","");}}
+                        Label {text:root.util-path;overflow:elide;horizontal-stretch:1;}
+                    }
+                    if root.util-id=="util-rename": VerticalLayout {
+                        spacing:8px;
+                        HorizontalLayout {
+                            spacing:8px;
+                            InputField {hint:"Pattern";value<=>root.util-text;horizontal-stretch:1;}
+                            InputField {hint:"Find (optional)";value<=>root.util-find;horizontal-stretch:1;}
+                            InputField {hint:"Replace with";value<=>root.util-replace;horizontal-stretch:1;}
+                        }
+                        HorizontalLayout {
+                            alignment:start;spacing:8px;
+                            KeyButton {text:"Select files…";activated=>{root.action("util-pick-batch","");}}
+                            KeyButton {text:"Preview";activated=>{root.action("util-rename-preview","");}}
+                            KeyButton {text:"Rename…";primary:true;enabled:root.util-rows.length>0;activated=>{root.action("util-rename","");}}
+                        }
                     }
                     if root.util-id=="util-storage" || root.util-id=="util-duplicates": HorizontalLayout {
                         spacing:8px;

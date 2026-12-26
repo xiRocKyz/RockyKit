@@ -8,6 +8,26 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-locks",
+        "File Locksmith",
+        "system locked file windows process file in use delete",
+    ),
+    (
+        "util-rename",
+        "Batch Rename",
+        "system change names files numbering replace pattern",
+    ),
+    (
+        "util-awake",
+        "Keep Awake",
+        "system power sleep screen timer prevent standby",
+    ),
+    (
+        "util-schedule",
+        "Scheduled Actions",
+        "shutdown restart lock sleep timer delay launch application",
+    ),
+    (
         "util-audio",
         "Audio Switcher",
         "system audio devices output microphone speakers default",

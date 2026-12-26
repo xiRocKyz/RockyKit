@@ -25,6 +25,8 @@ pub struct Draft {
 }
 pub struct State {
     #[cfg(windows)]
+    timers: crate::utility::timing::Timers,
+    #[cfg(windows)]
     utility: crate::utility::Session,
     #[cfg(windows)]
     cleanup: crate::cleanup::Session,
@@ -54,6 +56,8 @@ impl State {
             cleanup: Default::default(),
             #[cfg(windows)]
             utility: Default::default(),
+            #[cfg(windows)]
+            timers: Default::default(),
             prefs: path.as_deref().map(Settings::load).unwrap_or_default(),
             path,
             history: vec!["home".into()],
@@ -507,6 +511,10 @@ impl State {
     }
     pub fn action(&mut self, ui: &Workbench, action: &str, value: &str) {
         match action {
+            #[cfg(windows)]
+            "util-awake" | "util-schedule" | "util-awake-stop" | "util-schedule-stop" => {
+                self.timers.edit(ui, action, value)
+            }
             #[cfg(windows)]
             "util-select" => {
                 if let Some(entry) = tools::SYSTEM_ACTIONS

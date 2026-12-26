@@ -1,6 +1,17 @@
 pub(crate) mod audio;
+mod files;
 pub(crate) mod screens;
 mod storage;
+pub(crate) mod timing;
+fn confirm(title: &str, text: &str) -> bool {
+    rfd::MessageDialog::new()
+        .set_title(title)
+        .set_description(text)
+        .set_level(rfd::MessageLevel::Warning)
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show()
+        == rfd::MessageDialogResult::Yes
+}
 use crate::{UtilityRow, Workbench, tools::SYSTEM_ACTIONS};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{
@@ -63,6 +74,7 @@ impl Report {
 
 #[derive(Default)]
 pub struct Session {
+    batch: files::Batch,
     preview: Option<screens::Restore>,
     timer: slint::Timer,
     stop: Option<Arc<AtomicBool>>,
@@ -106,6 +118,8 @@ impl Session {
         ui.set_util_busy(false);
         ui.set_util_preview(false);
         ui.set_util_text("".into());
+        ui.set_util_find("".into());
+        ui.set_util_replace("".into());
         ui.set_util_rows(ModelRc::default());
         ui.set_util_choices(ModelRc::default());
         ui.set_util_path("".into());
@@ -127,7 +141,14 @@ impl Session {
         ui.set_util_choices(ModelRc::new(VecModel::from(choices)));
         ui.set_util_index(index as i32);
         ui.set_util_id(id.into());
+        if id == "util-rename" {
+            ui.set_util_text("{n} - {name}".into())
+        }
         ui.set_util_hint(match id {
+            "util-locks"=>"Check which applications Windows reports as using a file. Processes are left running.",
+            "util-rename"=>"Use {name} for the original stem and {n} for a sequence. Find and replace applies to the stem. Extensions are preserved.",
+            "util-awake"=>"Prevent automatic sleep or keep the display lit. Leave the minutes blank for no time limit. Closing the Workbench stops this request.",
+            "util-schedule"=>"Run one action after a delay. A new timer replaces the previous one. Closing the Workbench cancels it.",
             "util-audio"=>"Switch the default playback device or microphone. Applications with their own routing may keep their selection.",
             "util-display"=>"Save current resolutions, positions, rotation, refresh rates and available HDR states. Use the same connected monitors.",
             "util-storage"=>"See space by category, largest top-level folders and individual files. Sizes include every file name.",
@@ -191,6 +212,15 @@ impl Session {
             return;
         }
         match action {
+            "util-locks" => {
+                if let Some(p) = rfd::FileDialog::new().pick_file() {
+                    ui.set_util_path(p.to_string_lossy().as_ref().into());
+                    self.worker(ui, move |_| files::locks(&p));
+                }
+            }
+            "util-pick-batch" | "util-rename-preview" | "util-rename" => {
+                self.batch.action(ui, action)
+            }
             "util-save-screen" | "util-remove-screen" => {
                 screens::edit(&ui.get_util_text(), action == "util-remove-screen").show(ui)
             }

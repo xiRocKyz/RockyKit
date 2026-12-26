@@ -195,3 +195,7 @@ Open System → Utilities or use Ctrl+K. Folder scans run on demand, skip links 
 ### Automatic game settings, Audio Switcher and Display Profiles
 
 Game Mode can confine the cursor and temporarily change pointer acceleration, speed, power plan, audio endpoints and saved screen geometry. Load the device choices on demand. The Windows default endpoint control requires PolicyConfig. Manual profiles include supported HDR states and revert after 15 seconds without confirmation. Auto HDR retains ownership during games. Device changes need hardware testing.
+
+### Timers and file tools
+
+Keep Awake and Scheduled Actions use one-shot Workbench timers. A scheduled launch uses a chosen executable. Closing the Workbench clears pending actions. File Locksmith reports Restart Manager results without ending processes. Batch Rename supports number and stem placeholders plus literal replacement. It checks the preview before confirmation and stops on the first error without replacing destination files.
