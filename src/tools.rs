@@ -8,6 +8,11 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-rules",
+        "Automation",
+        "system automatic foreground application rules switch display audio mouse always on top keep awake",
+    ),
+    (
         "util-color",
         "Screen Colour Picker",
         "system color pixel hex rgb eyedropper",

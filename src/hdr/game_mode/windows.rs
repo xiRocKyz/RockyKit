@@ -154,7 +154,8 @@ impl Guard {
         games: &[InstalledGame],
     ) -> bool {
         let known = std::cell::LazyCell::new(|| known_game(prefs, games, path));
-        let actions = prefs.game_mode.actions(path, || *known);
+        let mut actions = prefs.game_mode.actions(path, || *known);
+        prefs.rules.merge(path, &mut actions);
         let applied = self.effects.start(window, &actions, prefs);
         let (global, local) = prefs.game_mode.rules(path, || *known);
         if global.is_empty() && local.is_empty() {

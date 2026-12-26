@@ -229,9 +229,13 @@ fn workbench_layouts_and_search() {
             ("util-duplicates", "Duplicate Finder"),
             ("util-schedule", "Scheduled Actions"),
             ("util-rename", "Batch Rename"),
+            ("util-color", "Screen Colour Picker"),
+            ("util-ocr", "Text Extractor"),
+            ("util-rules", "Automation"),
         ] {
             action("util-select", title);
             assert_eq!(ui.get_util_id(), id);
+            assert_eq!(ui.get_util_choice(), title);
             assert_eq!(ui.get_system_tab(), "utilities");
             render(id);
         }

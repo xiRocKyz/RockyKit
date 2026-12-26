@@ -1,6 +1,28 @@
 # System
 
-Use **System** in the top bar or search for Auto HDR, Game Mode or Cleanup with Ctrl+K. Back and Forward also navigate between tabs.
+Use **System** in the top bar or search with Ctrl+K. Back and Forward also navigate between tabs and utilities.
+
+## Utilities
+
+Pick a tool from the drop-down. All processing is local.
+
+| Tool | How to use it |
+| --- | --- |
+| Storage Analyzer | Select a drive or folder, then Scan. Bars show shares of logical size. The breakdown includes file categories, the largest 60 top-level folders and 60 largest files. Logical sizes include multiple names for hard links and can differ from allocated space. |
+| Duplicate Finder | Choose a folder and scan. Files with the same nonzero size are compared using SHA-256 in 128 KiB blocks. Hard links are skipped. Review groups with Show in Explorer. RockyKit leaves the originals intact. |
+| Audio Switcher | Pick an active playback or recording endpoint. The Windows default changes if the system supports PolicyConfig. Communications devices and app-specific routes may differ. |
+| Display Profiles | Set up displays in Windows, then save up to eight named layouts here. Try previews the current session’s resolution, rotation, position, refresh rate and supported HDR states. Keep accepts it. Leaving or waiting 15 seconds reverts it. Reconnect the same displays before applying a layout. |
+| Keep Awake | Keep Windows awake, optionally with the display on. Enter 1–1440 minutes or leave it blank for an indefinite request. |
+| Scheduled Actions | Choose a delay of 1–1440 minutes, then confirm Lock, Sleep, Launch, Restart or Shut down. A new timer replaces the previous one. Save work first. Windows can refuse a request. |
+| File Locksmith | Pick a file for a Windows Restart Manager report. Processes are left running. |
+| Batch Rename | Choose up to 500 files. Use {name} for the stem and {n} for three-digit numbering in sorted path order. Find and replace is literal. Check the preview before confirming. Existing destinations are never overwritten. An error stops the batch and previous changes remain. |
+| Screen Colour Picker | Start capture. After RockyKit minimizes, the primary screen is captured once. Click a preview pixel for hex and RGB. This samples the desktop image and is unsuitable for HDR calibration. |
+| Text Extractor | Drag a rectangle in the snapshot and copy the recognized text. Requires a Windows OCR language. Screen tools share a 10 megapixel ceiling. Discard clears the snapshot and results. |
+| Automation | Choose a temporary action and select an app executable. Enable Automation here or under tray Preferences. Rules follow the foreground window. Up to 32 rules are supported. |
+
+Storage scans skip reparse points and offline placeholders. Scans stop at 500,000 entries and descend up to 32 levels. Duplicate scans stop at 80,000 candidates or 12 MiB of path names and show up to 500 matched files. Narrow the folder to inspect more results. The timers persist across navigation and stop when the Workbench closes.
+
+Game Mode also offers cursor confinement, pointer settings, the high performance plan, audio and display profiles. Use **Load devices and profiles** to list options. Game Mode rules override Automation for the same action. Display geometry follows focus and automatic HDR stays separate. Normal focus loss and orderly watcher shutdown release temporary settings. A crash or forced exit may require manually restoring settings.
 
 ## Cleanup
 

@@ -1,4 +1,5 @@
 pub(crate) mod audio;
+pub(crate) mod automation;
 mod files;
 pub(crate) mod screens;
 mod storage;
@@ -124,6 +125,8 @@ impl Session {
         ui.set_util_find("".into());
         ui.set_util_replace("".into());
         ui.set_util_rows(ModelRc::default());
+        ui.set_rule_choices(ModelRc::default());
+        ui.set_rule_names(ModelRc::default());
         ui.set_util_choices(ModelRc::default());
         ui.set_util_path("".into());
         ui.set_util_status("".into());
@@ -149,6 +152,7 @@ impl Session {
             ui.set_util_text("{n} - {name}".into())
         }
         ui.set_util_hint(match id {
+            "util-rules"=>"Choose an action and an executable. It applies while that app has focus and restores when focus leaves. Turn on Automation to run your rules.",
             "util-ocr"=>"Capture the primary screen, then drag over text in the preview. Windows OCR runs locally.",
             "util-color"=>"Capture the primary screen, then click a pixel in the preview for its RGB and hex values.",
             "util-locks"=>"Check which applications Windows reports as using a file. Processes are left running.",
@@ -161,6 +165,7 @@ impl Session {
             _=>"Only nonempty files with matching sizes are hashed. Review SHA-256 matches in Explorer before removing any copies.",
         }.into());
         match id {
+            "util-rules" => automation::edit(ui, "open", ""),
             "util-audio" => audio::list().show(ui),
             "util-display" => screens::list().show(ui),
             _ => {}
@@ -218,6 +223,8 @@ impl Session {
             return;
         }
         match action {
+            "util-rule-add" => automation::edit(ui, "add", value),
+            "util-rule-toggle" => automation::edit(ui, "toggle", ""),
             "util-capture" => {
                 ui.set_util_image(Default::default());
                 ui.set_util_status("".into());
@@ -292,7 +299,9 @@ impl Session {
                 else {
                     return;
                 };
-                if id == "util-audio" {
+                if id == "util-rules" {
+                    automation::edit(ui, "remove", value)
+                } else if id == "util-audio" {
                     audio::select(&row.key).show(ui)
                 } else if id == "util-display" {
                     let prefs = crate::hdr::Preferences::path()

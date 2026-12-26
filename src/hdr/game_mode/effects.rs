@@ -3,7 +3,10 @@ use windows_sys::{
     Win32::{
         Foundation::{HWND, LocalFree, POINT, RECT},
         Graphics::Gdi::ClientToScreen,
-        System::Power::{PowerGetActiveScheme, PowerSetActiveScheme},
+        System::Power::{
+            ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, PowerGetActiveScheme,
+            PowerSetActiveScheme, SetThreadExecutionState,
+        },
         UI::WindowsAndMessaging::*,
     },
     core::GUID,
@@ -19,6 +22,8 @@ const HIGH: GUID = GUID::from_u128(0x8c5e7fda_e8bf_4a96_9a85_a6e23a8c635c);
 
 #[derive(Default)]
 pub(super) struct Effects {
+    awake: bool,
+    pinned: Option<HWND>,
     audio: crate::utility::audio::Restore,
     display: Option<crate::utility::screens::Restore>,
     clip: Option<RECT>,
@@ -91,6 +96,33 @@ impl Effects {
         let mut ok = true;
         for action in actions {
             let done = match action.as_str() {
+                "awake" => {
+                    self.awake = unsafe {
+                        SetThreadExecutionState(
+                            ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED,
+                        )
+                    } != 0;
+                    self.awake
+                }
+                "pin" => unsafe {
+                    if GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 {
+                        true
+                    } else if SetWindowPos(
+                        window,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                    ) != 0
+                    {
+                        self.pinned = Some(window);
+                        true
+                    } else {
+                        false
+                    }
+                },
                 "mouse" => mouse().is_some_and(|v| {
                     if v[2] == 0 {
                         return true;
@@ -144,6 +176,24 @@ impl Effects {
 }
 impl Drop for Effects {
     fn drop(&mut self) {
+        if self.awake {
+            unsafe {
+                SetThreadExecutionState(ES_CONTINUOUS);
+            }
+        }
+        if let Some(window) = self.pinned {
+            unsafe {
+                SetWindowPos(
+                    window,
+                    HWND_NOTOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                );
+            }
+        }
         if let Some(r) = self.clip {
             let mut c = RECT::default();
             unsafe {

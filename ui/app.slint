@@ -87,6 +87,9 @@ export component Workbench inherits Window {
     in-out property <string> util-replace;
     in property <string> awake-label;
     in property <string> schedule-label;
+    in property <bool> rules-enabled;
+    in property <[HdrChoice]> rule-choices;
+    in property <[string]> rule-names;
     in property <[UtilityRow]> util-rows;
     in property <bool> game-enabled;
     in property <bool> game-error;
@@ -390,6 +393,15 @@ export component Workbench inherits Window {
                             }
                         }
                         vision-result := TextEdit {read-only:true;text:root.util-status;height:root.util-id=="util-color" ? 52px : 128px;}
+                    }
+                    if root.util-id=="util-rules": VerticalLayout {
+                        spacing:10px;
+                        Toggle {text:"Automation";major:true;checked:root.rules-enabled;activated=>{root.action("util-rule-toggle","");}}
+                        HorizontalLayout {
+                            spacing:10px;
+                            rule-picker := ComboBox {model:root.rule-names;horizontal-stretch:1;}
+                            KeyButton {text:"Choose app…";primary:true;activated=>{root.action("util-rule-add",""+rule-picker.current-index);}}
+                        }
                     }
                     if root.util-id=="util-storage" || root.util-id=="util-duplicates": HorizontalLayout {
                         spacing:8px;

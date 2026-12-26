@@ -73,3 +73,7 @@ Game Mode can confine the cursor and temporarily change pointer acceleration, sp
 ### Timers and file tools
 
 Keep Awake and Scheduled Actions use one-shot Workbench timers. A scheduled launch uses a chosen executable. Closing the Workbench clears pending actions. File Locksmith reports Restart Manager results without ending processes. Batch Rename supports number and stem placeholders plus literal replacement. It checks the preview before confirmation and stops on the first error without replacing destination files.
+
+### Screen tools and automation
+
+Screen Colour Picker and Text Extractor share an on-demand primary display capture. The Workbench minimizes before capture and releases its preview on navigation. Automation uses the tray foreground hook. Up to 32 executable rules can keep the screen awake, pin windows or apply temporary input, power, audio and display choices. Game rules take priority over matching actions. The Automation switch is in tray Preferences.

@@ -95,6 +95,7 @@ const SWITCH_RTX_VIDEO: u32 = 22;
 const SWITCH_STEAM: u32 = 23;
 const SWITCH_NUVIO: u32 = 24;
 const SWITCH_GAME: u32 = 25;
+const SWITCH_RULES: u32 = 26;
 const FIRST_SITE: u32 = 32;
 const FIRST_MODE: u32 = 48;
 const FIRST_PAUSE: u32 = 56;
@@ -236,7 +237,12 @@ fn starts_with_windows(path: &Path) -> bool {
 }
 
 fn needs_tray(prefs: &Preferences, startup: bool, workbench: bool) -> bool {
-    prefs.enabled || prefs.game_mode.enabled || prefs.shortcuts || startup || workbench
+    prefs.enabled
+        || prefs.game_mode.enabled
+        || prefs.rules.enabled
+        || prefs.shortcuts
+        || startup
+        || workbench
 }
 
 fn reload() {
@@ -725,7 +731,7 @@ impl Agent {
     }
 
     fn configure_game_mode(&mut self) {
-        let active = !self.stopping && self.prefs.game_mode.active();
+        let active = !self.stopping && (self.prefs.game_mode.active() || self.prefs.rules.active());
         GUARD_ENABLED.set(active);
         GUARD_FAILED.set(active && self.foreground_hook.is_none());
         if !active || !self.prefs.game_mode.discover() {
@@ -851,7 +857,9 @@ impl Agent {
         self.bound_keys = desired;
         SHORTCUT_MASK.set(failed);
         self.rtx_video = self.prefs.rtx_video && hdr_win::registry::rtx_video_hdr() == Some(true);
-        if self.tracking() || (!self.stopping && self.prefs.game_mode.active()) {
+        if self.tracking()
+            || (!self.stopping && (self.prefs.game_mode.active() || self.prefs.rules.active()))
+        {
             if self.foreground_hook.is_none() {
                 self.foreground_hook = Hook::install(EVENT_SYSTEM_FOREGROUND, 0);
             }
@@ -1459,6 +1467,7 @@ impl Agent {
             }
             SWITCH_HDR => self.change_settings(Preferences::toggle_hdr),
             SWITCH_GAME => self.change_settings(|p| p.game_mode.enabled = !p.game_mode.enabled),
+            SWITCH_RULES => self.change_settings(|p| p.rules.enabled = !p.rules.enabled),
             SWITCH_STARTUP if Preferences::path().as_deref() == Some(&self.prefs_path) => {
                 match startup::set(!startup::enabled()) {
                     Ok(()) => self.reload_settings(),
@@ -1879,6 +1888,13 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
         submenu(menu, w!("Preferences"), |menu| {
             item(
                 menu,
+                SWITCH_RULES,
+                "Automation",
+                Some(prefs.rules.enabled),
+                true,
+            );
+            item(
+                menu,
                 SWITCH_STARTUP,
                 "Start with Windows",
                 Some(starts_with_windows(&agent.prefs_path)),
@@ -2254,6 +2270,9 @@ mod tests {
         let mut only_game = Preferences::default();
         only_game.game_mode.enabled = true;
         assert!(needs_tray(&only_game, false, false));
+        let mut rules = Preferences::default();
+        rules.rules.enabled = true;
+        assert!(needs_tray(&rules, false, false));
     }
 
     #[test]

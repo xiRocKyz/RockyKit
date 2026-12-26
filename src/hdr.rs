@@ -40,6 +40,9 @@ const MAX_PREFS: u64 = 65_536;
 #[serde(default)]
 pub struct Preferences {
     #[cfg(windows)]
+    #[serde(skip_serializing_if = "crate::utility::automation::Rules::empty")]
+    pub rules: crate::utility::automation::Rules,
+    #[cfg(windows)]
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub layouts: BTreeMap<String, crate::utility::screens::Layout>,
     #[cfg(windows)]
@@ -266,6 +269,8 @@ impl Preferences {
         let mut prefs: Self = serde_json::from_slice(&data).unwrap_or_default();
         #[cfg(windows)]
         prefs.game_mode.validate();
+        #[cfg(windows)]
+        prefs.rules.validate();
         prefs.games.retain(|game| valid_game(game));
         prefs.video_players.retain(|path| valid_game(path));
         prefs.video_players.truncate(MAX_GAMES);

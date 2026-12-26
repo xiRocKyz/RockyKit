@@ -147,11 +147,13 @@ mod tests {
     #[test]
     #[ignore = "requires a Windows OCR language"]
     fn offline_ocr() {
-        let Some(samples)=std::env::var_os("ROCKYKIT_UI_SAMPLES") else{return};
-        let sample=std::path::PathBuf::from(samples).join("cleanup.png");
-        let image=image::open(sample).unwrap().to_rgba8();
-        let img=Pixels::clone_from_slice(image.as_raw(),image.width(),image.height());
-        let text=decode(&img,"0.01,0.27,0.98,0.85",false).expect("Windows OCR unavailable");
+        let Some(samples) = std::env::var_os("ROCKYKIT_UI_SAMPLES") else {
+            return;
+        };
+        let sample = std::path::PathBuf::from(samples).join("cleanup.png");
+        let image = image::open(sample).unwrap().to_rgba8();
+        let img = Pixels::clone_from_slice(image.as_raw(), image.width(), image.height());
+        let text = decode(&img, "0.01,0.27,0.98,0.85", false).expect("Windows OCR unavailable");
         assert!(text.to_ascii_lowercase().contains("temporary"));
     }
 }

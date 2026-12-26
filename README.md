@@ -4,7 +4,9 @@ A native offline utility workbench built with Rust and Slint. Use Ctrl+K to sear
 
 Get the [Windows x64 release](https://github.com/xiRocKyz/RockyKit/releases/latest). The smaller ZIP includes Auto HDR and all native tools. Choose the full ZIP for offline access to the optional PDF, audio and video components. Extract the ZIP and launch `rockykit.exe`. In **Settings**, choose a theme, accent colour and compact mode. **Check for updates** contacts GitHub only when clicked and offers the release page for a newer stable version. If GitHub limits API requests, RockyKit reads the package versions from the latest public checksum file.
 
-**System** has three tabs. Search for them with Ctrl+K. See the [Cleanup and Game Mode guide](docs/system-tools.md) for file age limits and supported shortcuts.
+**System** has four tabs. Search with Ctrl+K or open **Utilities** and select a tool. See the [System guide](docs/system-tools.md) for limits, supported shortcuts and automatic restoration.
+
+- **Utilities** includes Storage Analyzer, Duplicate Finder, Audio Switcher, Display Profiles, Keep Awake, Scheduled Actions, File Locksmith, Batch Rename, Screen Colour Picker, Text Extractor and Automation.
 
 - **Cleanup** starts on C: when available. Choose a local drive, select operations and scan for an estimate. Minimal selects old temporary files. Full includes all available operations, **including the entire Recycle Bin on that drive**. Reset clears all selections. Only a separate confirmed cleanup deletes anything.
 - **Game Mode** blocks selected keys and combinations while a recognized game has focus. Use **All games** for global rules, or **Add game…** to choose an executable. A profile can inherit global rules or replace them. The switch works independently of HDR.

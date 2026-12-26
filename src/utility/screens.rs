@@ -207,6 +207,7 @@ pub(super) fn edit(name: &str, remove: bool) -> Report {
             return Report::message("Enter an existing name to remove a profile.");
         }
         prefs.game_mode.remove_layout(name);
+        prefs.rules.remove_layout(name);
     } else {
         if prefs.layouts.len() >= 8 || prefs.layouts.contains_key(name) {
             return Report::message(
