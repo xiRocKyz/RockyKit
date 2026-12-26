@@ -44,7 +44,7 @@ impl Rules {
                 && !r.action.contains('\0')
                 && (OPTIONS.iter().any(|x| x.0 == r.action)
                     || r.action.contains(':')
-                        && matches!(channel(&r.action), "mic" | "out" | "screen"))
+                        && matches!(channel(&r.action), "mic" | "out" | "screen" | "windows"))
         });
         self.entries.truncate(32)
     }
@@ -58,6 +58,10 @@ impl Rules {
                 }
             }
         }
+    }
+    pub(crate) fn remove_windows(&mut self, name: &str) {
+        let key = format!("windows:{name}");
+        self.entries.retain(|r| r.action != key);
     }
     pub(crate) fn remove_layout(&mut self, name: &str) {
         let key = format!("screen:{name}");
@@ -109,6 +113,11 @@ pub(super) fn edit(ui: &Workbench, action: &str, value: &str) {
                 })
                 .collect::<Vec<_>>();
             options.extend(super::device_choices());
+            options.extend(prefs.window_layouts.keys().map(|name| crate::HdrChoice {
+                id: format!("windows:{name}").into(),
+                name: format!("Window position · {name}").into(),
+                ..Default::default()
+            }));
             ui.set_rule_names(ModelRc::new(VecModel::from(
                 options.iter().map(|d| d.name.clone()).collect::<Vec<_>>(),
             )));

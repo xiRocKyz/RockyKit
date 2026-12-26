@@ -445,7 +445,7 @@ fn visible_window(hwnd: HWND, process: u32) -> bool {
         && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
 }
 
-fn executable(process: HANDLE) -> Option<String> {
+pub(crate) fn executable(process: HANDLE) -> Option<String> {
     fn read(process: HANDLE, buffer: &mut [u16]) -> Option<String> {
         let mut len = buffer.len() as u32;
         (unsafe { QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut len) } != 0)

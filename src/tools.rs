@@ -8,6 +8,22 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-clipboard",
+        "Clipboard Manager",
+        "history copy pin paste plain text",
+    ),
+    ("util-pin", "Always on Top", "pin foreground window hotkey"),
+    (
+        "util-preview",
+        "Quick Preview",
+        "explorer file image text hex viewer",
+    ),
+    (
+        "util-layouts",
+        "Window Layouts",
+        "snap zones workspace restore positions windows",
+    ),
+    (
         "util-hash",
         "File Checksum",
         "file sha256 sha512 digest verify integrity",

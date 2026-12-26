@@ -87,3 +87,7 @@ System Information queries WMI on demand. Startup Manager can move user Run entr
 ### File and image utilities
 
 Folder Comparison checks file contents by relative path. File Checksum streams SHA-256 or SHA-512 and verifies expected digests. Bulk Image Processing resizes and converts up to 250 images sequentially, with an optional watermark. Existing destinations are preserved.
+
+### Desktop utilities
+
+Clipboard Manager keeps up to 20 text entries in memory with pinning and plain-text copy. Always on Top uses Ctrl+Alt+T. Quick Preview opens images, text or a binary sample by file picker or Ctrl+Alt+Space in Explorer. Listeners are opt-in for the Workbench session. Window Layouts stores up to eight named arrangements by process name and window class. Automation can temporarily place the focused window.

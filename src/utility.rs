@@ -2,8 +2,10 @@ mod applications;
 pub(crate) mod audio;
 pub(crate) mod automation;
 mod data;
+pub(crate) mod desktop;
 mod files;
 mod info;
+pub(crate) mod layouts;
 pub(crate) mod screens;
 mod storage;
 pub(crate) mod timing;
@@ -160,6 +162,10 @@ impl Session {
             ui.set_util_text("{n} - {name}".into())
         }
         ui.set_util_hint(match id {
+            "util-clipboard"=>"Optional text history for this session. Copy plain, then paste with Ctrl+V. Turning history off clears pinned items too.",
+            "util-pin"=>"Press Ctrl+Alt+T to pin or unpin the active window. Turning this off releases your pins.",
+            "util-preview"=>"Choose a file or enable Ctrl+Alt+Space for one selected file in Explorer. Shows a still image or up to 32 KiB of text.",
+            "util-layouts"=>"Save open window positions by application. Reopen the same apps before restoring. Multiple windows match in stacking order.",
             "util-hash"=>"Calculate a checksum or compare it with the expected hexadecimal digest.",
             "util-compare"=>"Compare relative paths and sizes, then hash equal-sized files. Links and offline placeholders are skipped.",
             "util-bulk"=>"Export up to 250 images, one at a time. Optional image watermark in the lower right. Existing files stay intact.",
@@ -180,12 +186,13 @@ impl Session {
         }.into());
         match id {
             "util-rules" => automation::edit(ui, "open", ""),
-            "util-info" => self.worker(ui, info::report),
+            "util-info" => self.worker(ui, |stop| info::report(stop)),
             "util-startup" | "util-apps" => {
                 let startup = id == "util-startup";
                 let filter = ui.get_util_text().to_string();
                 self.worker(ui, move |stop| applications::list(startup, &filter, stop));
             }
+            "util-layouts" => layouts::edit("list", "").show(ui),
             "util-audio" => audio::list().show(ui),
             "util-display" => screens::list().show(ui),
             _ => {}
@@ -194,7 +201,7 @@ impl Session {
     fn worker(
         &mut self,
         ui: &Workbench,
-        work: impl FnOnce(&AtomicBool) -> Report + Send + 'static,
+        work: impl FnOnce(&Arc<AtomicBool>) -> Report + Send + 'static,
     ) {
         self.cancel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -220,6 +227,62 @@ impl Session {
             ui.set_util_status("Could not start worker.".into());
         }
     }
+    pub(crate) fn quick(&mut self, ui: &Workbench, path: PathBuf) {
+        ui.set_util_image(Default::default());
+        ui.set_util_path(
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .as_ref()
+                .into(),
+        );
+        let weak = ui.as_weak();
+        self.worker(ui, move |stop| {
+            use std::io::Read;
+            if let Ok((img, _)) = crate::images::decode(&path, stop) {
+                let pixels = if img.width() > 1280 || img.height() > 800 {
+                    img.thumbnail(1280, 800)
+                } else {
+                    img
+                }
+                .into_rgba8();
+                let done = stop.clone();
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    if !done.load(Ordering::Acquire) {
+                        ui.set_util_image(slint::Image::from_rgba8(slint::SharedPixelBuffer::<
+                            slint::Rgba8Pixel,
+                        >::clone_from_slice(
+                            pixels.as_raw(),
+                            pixels.width(),
+                            pixels.height(),
+                        )))
+                    }
+                });
+                return Report::message("");
+            }
+            let mut bytes = Vec::new();
+            if std::fs::File::open(&path)
+                .and_then(|f| f.take(32768).read_to_end(&mut bytes))
+                .is_err()
+            {
+                return Report::message("Cannot read file.");
+            }
+            if !bytes.contains(&0)
+                && let Ok(_) = std::str::from_utf8(&bytes[..bytes.len().saturating_sub(3)])
+            {
+                return Report::message(&String::from_utf8_lossy(&bytes));
+            }
+            Report::message(
+                &bytes
+                    .chunks(16)
+                    .take(64)
+                    .enumerate()
+                    .map(|(i, b)| format!("{:04X}    {:02X?}", i * 16, b))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        })
+    }
     pub fn action(&mut self, ui: &Workbench, action: &str, value: &str) {
         if action == "util-cancel" {
             self.cancel();
@@ -243,6 +306,14 @@ impl Session {
             return;
         }
         match action {
+            "util-preview" => {
+                if let Some(path) = rfd::FileDialog::new().pick_file() {
+                    self.quick(ui, path)
+                }
+            }
+            "util-layout-save" | "util-layout-remove" => {
+                layouts::edit(action, &ui.get_util_text()).show(ui)
+            }
             "util-hash" => {
                 if let Some(path) = rfd::FileDialog::new().pick_file() {
                     let expected = ui.get_util_text().to_string();
@@ -404,6 +475,8 @@ impl Session {
                     automation::edit(ui, "remove", value)
                 } else if id == "util-audio" {
                     audio::select(&row.key).show(ui)
+                } else if id == "util-layouts" {
+                    layouts::edit("restore", &row.key).show(ui)
                 } else if id == "util-display" {
                     let prefs = crate::hdr::Preferences::path()
                         .map(|p| crate::hdr::Preferences::load(&p))

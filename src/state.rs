@@ -25,6 +25,8 @@ pub struct Draft {
 }
 pub struct State {
     #[cfg(windows)]
+    desktop: crate::utility::desktop::Desktop,
+    #[cfg(windows)]
     timers: crate::utility::timing::Timers,
     #[cfg(windows)]
     utility: crate::utility::Session,
@@ -56,6 +58,8 @@ impl State {
             cleanup: Default::default(),
             #[cfg(windows)]
             utility: Default::default(),
+            #[cfg(windows)]
+            desktop: Default::default(),
             #[cfg(windows)]
             timers: Default::default(),
             prefs: path.as_deref().map(Settings::load).unwrap_or_default(),
@@ -289,6 +293,7 @@ impl State {
             {
                 let id = self.page().to_string();
                 self.utility.open(ui, &id);
+                self.desktop.show(ui);
             }
         } else if page == "system" && tab == "cleanup" {
             #[cfg(windows)]
@@ -514,6 +519,19 @@ impl State {
             #[cfg(windows)]
             "util-awake" | "util-schedule" | "util-awake-stop" | "util-schedule-stop" => {
                 self.timers.edit(ui, action, value)
+            }
+            #[cfg(windows)]
+            a if a.starts_with("clip-")
+                || matches!(
+                    a,
+                    "pin-toggle" | "pin-now" | "preview-toggle" | "preview-selected"
+                ) =>
+            {
+                if let Some(p) = self.desktop.action(ui, a, value) {
+                    self.go(ui, "util-preview");
+                    ui.window().set_minimized(false);
+                    self.utility.quick(ui, p);
+                }
             }
             #[cfg(windows)]
             "util-select" => {

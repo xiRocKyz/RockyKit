@@ -44,6 +44,9 @@ pub struct Preferences {
     pub rules: crate::utility::automation::Rules,
     #[cfg(windows)]
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub window_layouts: BTreeMap<String, crate::utility::layouts::Layout>,
+    #[cfg(windows)]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub layouts: BTreeMap<String, crate::utility::screens::Layout>,
     #[cfg(windows)]
     #[serde(skip_serializing_if = "game_mode::Settings::empty")]

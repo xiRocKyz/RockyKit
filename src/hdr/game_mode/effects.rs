@@ -37,6 +37,7 @@ pub(super) struct Effects {
     awake: bool,
     pinned: Option<HWND>,
     audio: crate::utility::audio::Restore,
+    placement: Option<crate::utility::layouts::Restore>,
     display: Option<crate::utility::screens::Restore>,
     clip: Option<RECT>,
     mouse: Option<[i32; 3]>,
@@ -188,6 +189,13 @@ impl Effects {
                 }),
                 a if a.starts_with("mic:") || a.starts_with("out:") => {
                     self.audio.switch(a.starts_with("out:"), &a[4..])
+                }
+                a if a.starts_with("windows:") => {
+                    self.placement = prefs
+                        .window_layouts
+                        .get(&a[8..])
+                        .and_then(|l| l.place(window));
+                    self.placement.is_some()
                 }
                 a if a.starts_with("screen:") => {
                     self.display = prefs

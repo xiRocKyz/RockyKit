@@ -75,6 +75,9 @@ export component Workbench inherits Window {
     in property <[string]> util-choices;
     in-out property <int> util-index;
     in-out property <string> util-choice;
+    in property <bool> clip-enabled;
+    in property <bool> pin-enabled;
+    in property <bool> explorer-enabled;
     in property <image> util-image;
     in property <string> util-id;
     in property <string> util-hint;
@@ -442,6 +445,27 @@ export component Workbench inherits Window {
                             KeyButton {text:"Choose images…";enabled:!root.util-busy;primary:true;activated=>{root.action("util-bulk",bulk-format.current-value);}}
                         }
                     }
+                    if root.util-id=="util-clipboard": HorizontalLayout {alignment:start;spacing:8px;
+                        KeyButton {text:root.clip-enabled ? "Turn history off" : "Enable history";primary:true;activated=>{root.action("clip-toggle","");}}
+                        KeyButton {text:"Clear history";enabled:root.util-rows.length>0;activated=>{root.action("clip-clear","");}}
+                    }
+                    if root.util-id=="util-pin": HorizontalLayout {alignment:start;
+                        KeyButton {text:root.pin-enabled ? "Disable Ctrl+Alt+T" : "Enable Ctrl+Alt+T";primary:true;activated=>{root.action("pin-toggle","");}}
+                    }
+                    if root.util-id=="util-preview": VerticalLayout {spacing:8px;
+                        HorizontalLayout {spacing:8px;
+                            KeyButton {text:"Choose file…";primary:true;activated=>{root.action("util-preview","");}}
+                            Label {text:root.util-path;horizontal-stretch:1;overflow:elide;}
+                            KeyButton {text:root.explorer-enabled ? "Disable shortcut" : "Enable shortcut";activated=>{root.action("preview-toggle","");}}
+                        }
+                        if root.util-image.width>0: Image {source:root.util-image;height:320px;image-fit:contain;}
+                        if root.util-status!="": TextEdit {read-only:true;text:root.util-status;height:280px;font-family:"Consolas";}
+                    }
+                    if root.util-id=="util-layouts": HorizontalLayout {spacing:8px;
+                        InputField {hint:"Layout name";horizontal-stretch:1;value<=>root.util-text;}
+                        KeyButton {text:"Save current";primary:true;activated=>{root.action("util-layout-save","");}}
+                        KeyButton {text:"Remove by name";activated=>{root.action("util-layout-remove","");}}
+                    }
                     if root.util-id=="util-storage" || root.util-id=="util-duplicates": HorizontalLayout {
                         spacing:8px;
                         KeyButton {text:"Choose folder…";enabled:!root.util-busy;activated=>{root.action("util-folder","");}}
@@ -450,7 +474,7 @@ export component Workbench inherits Window {
                         if root.util-id=="util-storage": KeyButton {text:"Cleanup";activated=>{root.action("go","sys-cleanup");}}
                     }
                     HorizontalLayout {
-                        if root.util-id!="util-ocr" && root.util-id!="util-color": Label {text:root.util-status;color:Paint.accent;wrap:word-wrap;horizontal-stretch:1;}
+                        if root.util-id!="util-preview" && root.util-id!="util-ocr" && root.util-id!="util-color": Label {text:root.util-status;color:Paint.accent;wrap:word-wrap;horizontal-stretch:1;}
                         if root.util-busy: KeyButton {text:"Cancel";activated=>{root.action("util-cancel","");}}
                     }
                     if root.util-rows.length>0 && !root.util-preview: ListView {
@@ -464,8 +488,9 @@ export component Workbench inherits Window {
                                     Label {text:row.title;font-weight:600;overflow:elide;}
                                     Label {text:row.detail;color:Paint.muted;overflow:elide;font-size:13px;}
                                 }
-                                Technical {text:row.value;color:Paint.ink;}
-                                if row.button!="": KeyButton {text:row.button;help:row.detail;activated=>{root.action("util-row",""+i);}}
+                                if root.util-id!="util-clipboard": Technical {text:row.value;color:Paint.ink;}
+                                if root.util-id=="util-clipboard": KeyButton {text:row.value;activated=>{root.action("clip-pin",row.key);}}
+                                if row.button!="": KeyButton {text:row.button;help:row.detail;activated=>{root.action(root.util-id=="util-clipboard" ? "clip-copy" : "util-row",""+i);}}
                             }
                         }
                     }
