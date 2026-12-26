@@ -12,18 +12,21 @@ The dependency column lists packages referenced by resolvable web imports or nam
 
 RockyKit also includes PDF text extraction for up to 64 selected pages in reading order or with spacing preserved.
 
-## System HDR coverage
+## System coverage
 
-| Desktop feature | Coverage in 0.3.2 |
+| Desktop feature | Current working tree |
 | --- | --- |
 | Tool navigation | 89 distinct tool icons, virtual lists, quick access, narrow and compact views, Ctrl+F filtering and Ctrl+K commands |
 | Settings | Light, dark and system appearance, four accents, density and motion controls, manual Windows update check with a public release manifest fallback for GitHub API limits |
+| Cleanup | Local drive selection, Minimal, Full and Reset presets, checkboxes, bounded preview, confirmation and cancellation. Category availability depends on drive. |
+| Game Mode | Global and per-executable key, shortcut and mouse-button filters with optional inheritance. Focus changes restore normal controls. |
+| Tray | Direct Auto HDR and Game Mode switches, with separate HDR, playback, display and preference submenus. |
 | Steam selection | Default-on category switch in System and tray, plus installed-title exclusions by app ID |
-| Video evidence | Decoded signals, explicit labels and local track metadata when the player exposes a supported absolute path. Opaque streams remain unknown. |
+| Video evidence | Decoded signals, explicit labels and local track metadata when the player exposes a supported absolute path. Opaque streams remain unknown. The local watcher reads Matroska metadata in stages and retains the 512 KiB maximum. |
 | Nuvio 1.1.44 | [Built-in player HDR reader](system-hdr.md#nuvio-built-in-playback) on Windows x64 uses a bundled reader selected through Nuvio’s startup option. Unlabelled HTTP SDR, PQ and HLG fixtures were checked with the original decoder. Custom decoder selections are preserved. |
 | Windows distribution | Portable and full x64 ZIPs with SHA-256 checksums. Both include Auto HDR. The full ZIP includes the PDF and media executables. |
 
-The [System workspace](system-hdr.md) contains Windows features alongside the 89 Workbench tools.
+The [System workspace](system-tools.md) contains Windows features alongside the 89 Workbench tools.
 
 | Huedra feature | RockyKit coverage |
 | --- | --- |

@@ -12,6 +12,8 @@ pub mod agent;
 #[cfg(windows)]
 mod display;
 #[cfg(windows)]
+pub(crate) mod game_mode;
+#[cfg(windows)]
 mod graphics;
 #[cfg(windows)]
 pub(crate) mod launch;
@@ -37,6 +39,9 @@ const MAX_PREFS: u64 = 65_536;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    #[cfg(windows)]
+    #[serde(skip_serializing_if = "game_mode::Settings::empty")]
+    pub game_mode: game_mode::Settings,
     pub enabled: bool,
     pub title_hints: bool,
     pub video_labels_disabled: bool,
@@ -256,6 +261,8 @@ impl Preferences {
             return Self::default();
         }
         let mut prefs: Self = serde_json::from_slice(&data).unwrap_or_default();
+        #[cfg(windows)]
+        prefs.game_mode.validate();
         prefs.games.retain(|game| valid_game(game));
         prefs.video_players.retain(|path| valid_game(path));
         prefs.video_players.truncate(MAX_GAMES);

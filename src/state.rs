@@ -24,6 +24,8 @@ pub struct Draft {
     generated: Option<Result<String, String>>,
 }
 pub struct State {
+    #[cfg(windows)]
+    cleanup: crate::cleanup::Session,
     pub prefs: Settings,
     path: Option<PathBuf>,
     history: Vec<String>,
@@ -46,6 +48,8 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 impl State {
     pub fn new(path: Option<PathBuf>) -> Self {
         Self {
+            #[cfg(windows)]
+            cleanup: Default::default(),
             prefs: path.as_deref().map(Settings::load).unwrap_or_default(),
             path,
             history: vec!["home".into()],
@@ -196,9 +200,18 @@ impl State {
                 .position(|id| id == t.id.as_str())
                 .unwrap_or(TOOLS.len())
         });
+        for &(id, name, keywords) in tools::SYSTEM_ACTIONS {
+            if tools::matches(&q, name) || tools::matches(&q, keywords) {
+                rows.push(Item {
+                    id: id.into(),
+                    name: name.into(),
+                    detail: "Action".into(),
+                    ..Default::default()
+                });
+            }
+        }
         for (id, name) in [
             ("home", "Workbench"),
-            ("system", "System · Automatic HDR switching"),
             ("pinned", "Pinned tools"),
             ("recent", "Recently used"),
             ("settings", "Settings"),
@@ -218,7 +231,9 @@ impl State {
         ui.set_commands(model(rows));
     }
     pub fn go(&mut self, ui: &Workbench, id: &str) {
-        if tool(id).is_none() && !matches!(id, "home" | "recent" | "pinned" | "settings" | "system")
+        if tool(id).is_none()
+            && !matches!(id, "home" | "recent" | "pinned" | "settings")
+            && !tools::SYSTEM_ACTIONS.iter().any(|entry| entry.0 == id)
         {
             return;
         }
@@ -233,10 +248,18 @@ impl State {
         self.show(ui);
     }
     fn show(&mut self, ui: &Workbench) {
-        let page = self.page().to_owned();
-        if page != "system" && ui.get_page() == "system" {
+        let (page, tab) = match self.page() {
+            "sys-cleanup" => ("system", "cleanup"),
+            "sys-game" => ("system", "game"),
+            other => (other, "hdr"),
+        };
+        let page = page.to_owned();
+        if ui.get_page() == "system" && (page != "system" || ui.get_system_tab() != tab) {
             crate::hdr::ui::leave(ui);
+            #[cfg(windows)]
+            self.cleanup.leave(ui);
         }
+        ui.set_system_tab(tab.into());
         ui.set_page(page.as_str().into());
         ui.invoke_reset_view();
         ui.set_filter_text("".into());
@@ -246,7 +269,12 @@ impl State {
         ui.set_invalid(false);
         ui.set_can_back(self.at > 0);
         ui.set_can_forward(self.at + 1 < self.history.len());
-        if page == "system" {
+        if page == "system" && tab == "cleanup" {
+            #[cfg(windows)]
+            self.cleanup.open(ui);
+            #[cfg(not(windows))]
+            ui.set_cleanup_status("Cleanup is available on Windows.".into());
+        } else if page == "system" {
             crate::hdr::ui::refresh(ui);
         }
         if let Some(t) = tool(&page) {
@@ -462,6 +490,10 @@ impl State {
     }
     pub fn action(&mut self, ui: &Workbench, action: &str, value: &str) {
         match action {
+            #[cfg(windows)]
+            a if a.starts_with("cleanup-") && self.page() == "sys-cleanup" => {
+                self.cleanup.action(ui, a, value)
+            }
             "go" => self.go(ui, value),
             "command" => {
                 if let Some(theme) = value.strip_prefix("theme:") {

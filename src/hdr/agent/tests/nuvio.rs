@@ -88,6 +88,12 @@ fn stock_window_tracks_each_episode_and_ignores_hidden_signals() {
     assert_ne!(unsafe { SetPropW(container, SIGNAL, 2usize as HANDLE) }, 0);
     assert_eq!(evidence(true), Some(false));
     assert_eq!(evidence(false), Some(false));
+    // A decoded marker on another live child must still be seen after SDR.
+    assert_ne!(
+        unsafe { SetWindowTextW(player, w!("[RockyKit HDR] episode")) },
+        0
+    );
+    assert_eq!(evidence(false), Some(true));
 }
 
 // The installed launcher delegates to a second process that owns this test window.

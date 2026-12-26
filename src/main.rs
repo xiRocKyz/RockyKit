@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod archive;
+#[cfg(windows)]
+mod cleanup;
 mod cron;
 mod exports;
 mod file_drop;
@@ -180,7 +182,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 s.system_dark = *theme == Theme::Dark;
                 s.appearance(&ui);
             }
-            WindowEvent::Focused(true) if ui.get_page() == "system" => hdr::ui::refresh(&ui),
+            WindowEvent::Focused(true)
+                if ui.get_page() == "system" && ui.get_system_tab() != "cleanup" =>
+            {
+                hdr::ui::refresh(&ui)
+            }
             #[cfg(windows)]
             WindowEvent::Focused(true) => hdr::ui::refresh_summary(&ui),
             _ => {}

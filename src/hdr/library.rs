@@ -6,6 +6,19 @@ pub fn discover() -> Vec<InstalledGame> {
     selected_games(hdr_win::stores::scan())
 }
 
+pub(super) fn input_games() -> Vec<InstalledGame> {
+    // Game Bar can also list recorded desktop applications. Only include
+    // store installations here. Keep manual executable rules independent.
+    selected_games(hdr_win::stores::scan().into_iter().filter(|game| {
+        game.store != Store::GameBar
+            && Path::new(&game.install_dir)
+                .components()
+                .filter(|c| matches!(c, std::path::Component::Normal(_)))
+                .count()
+                >= 2
+    }))
+}
+
 const STEAM_HDR_IDS: &[u32] = include!("steam_hdr_ids.in");
 
 pub struct SteamGame {
@@ -33,7 +46,10 @@ fn steam_hdr_games(root: &Path) -> Vec<SteamGame> {
     let mut libraries = read(&root.join(r"steamapps\libraryfolders.vdf"))
         .map(|text| steam::library_folders(&text))
         .unwrap_or_default();
-    libraries.insert(0, root.to_string_lossy().into_owned());
+    // Steam normally lists its own install directory as library zero.
+    let primary = root.to_string_lossy().into_owned();
+    libraries.retain(|path| !same_path(path, &primary));
+    libraries.insert(0, primary);
     let source = libraries
         .into_iter()
         .take(32)

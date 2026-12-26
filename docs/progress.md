@@ -175,3 +175,15 @@ A second playback run checked format changes within each uninterrupted stream. F
 GitHub accepted the 0.3.1 release and verified both package hashes. The live update test encountered an exhausted anonymous API quota. The public latest-release checksum file remained available. Manual checks now handle 403 and 429 by reading at most 4 KiB from that fixed address. The two package names must agree on a numeric stable version. The fallback rejects malformed manifests and never opens a URL supplied by a response. Update checks still require a click and never download a package.
 
 The release build passed 62 default tests. The optional run reported 77 passes with the live update check enabled for the published 0.3.1 release while the API quota was exhausted. The earlier physical playback run covered the same reader and HDR code. Both archive sizes and checksums were checked against the staged files.
+
+### Watcher performance
+
+Compared the pre-reader release, 0.3.2 and the local optimized watcher with the Workbench closed. Steam scans avoid the repeated primary library and refresh per-process matches on settings or library changes. Confirmed SDR skips redundant monitor checks while preserving explicit overrides. The player setup compares owned files in 4 KiB chunks. Matroska header reads grow from 4 KiB to 32 KiB and finally 512 KiB when needed. Tests cover track data at all three offsets, truncated elements, a later decoded HDR marker and differences beyond the initial file chunk. [Benchmark](performance.md#watcher-playback-comparison)
+
+### System workspace
+
+Added independent Auto HDR, Game Mode and Cleanup tabs and made them searchable in the command palette. The tray now exposes the two master switches alongside four groups of less frequent controls. Game Mode shares the foreground watcher, supports per-game overrides and leaves keyboard and mouse hooks uninstalled outside matched games. Cleanup uses a temporary worker and explicit review. It rechecks the volume, file identity, location and write time and skips locked items. [Usage and scope](system-tools.md)
+
+All 85 Windows tests passed, including the optional desktop checks. The fixture suite verifies native hook registration and removal, exact modifiers, profile inheritance, cleanup presets, file identity, locked files, hard links and automatic tray exit. Render checks cover 1180 × 820 and 740 × 560. Input filtering inside individual games and emptying a live Recycle Bin remain untested.
+
+The existing publication remains unchanged. This work is local pending a release request.

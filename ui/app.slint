@@ -1,8 +1,10 @@
-import { ScrollView, ListView, TextEdit, AboutSlint, Palette } from "std-widgets.slint";
-import { Paint, Symbols, Item, Label, Technical, Heading, KeyButton, InputField, Rule, Glyph, Toggle } from "controls.slint";
+import { ScrollView, ListView, TextEdit, AboutSlint, Palette, ComboBox } from "std-widgets.slint";
+import { Paint, Symbols, Item, Label, Technical, Heading, KeyButton, InputField, Rule, Glyph, Toggle, Pressable } from "controls.slint";
 import { Library, ToolRow } from "library.slint";
 export { Paint, Symbols, Item }
 export struct HdrChoice { id: string, name: string, selected: bool, executable: string }
+export struct GameBinding { name: string, selected: bool, inherited: bool }
+export struct CleanupRow { id: string, name: string, detail: string, selected: bool, size: string }
 export component Workbench inherits Window {
     title: "RockyKit"; preferred-width:1180px; preferred-height:820px;
     min-width:740px; min-height:560px; no-frame:true; resize-border-width:5px;
@@ -68,6 +70,22 @@ export component Workbench inherits Window {
     in property <bool> update-available;
     in property <string> update-status;
     in property <bool> hdr-available;
+    in property <string> system-tab:"hdr";
+    in property <bool> game-enabled;
+    in property <bool> game-error;
+    in property <bool> game-inherit;
+    in property <string> game-scope;
+    in property <[HdrChoice]> game-profiles;
+    in property <[GameBinding]> game-quick;
+    in property <[GameBinding]> game-rules;
+    in-out property <string> game-input;
+    in property <[string]> cleanup-drives;
+    in property <int> cleanup-drive;
+    in property <[CleanupRow]> cleanup-rows;
+    in property <string> cleanup-status;
+    in property <bool> cleanup-busy;
+    in property <bool> cleanup-ready;
+    in property <int> cleanup-selected;
     in property <bool> hdr-enabled;
     in property <bool> hdr-startup;
     in property <bool> hdr-steam;
@@ -251,7 +269,142 @@ export component Workbench inherits Window {
                     if root.update-status!="": Label {text:root.update-status;color:Paint.muted;wrap:word-wrap;}
                     AboutSlint {height:90px;}
                 }
-                if root.page=="system": VerticalLayout {
+                if root.page=="system": HorizontalLayout {
+                    alignment:start; spacing:6px;
+                    for tab in [{name:"Auto HDR",id:"system",key:"hdr"},{name:"Game Mode",id:"sys-game",key:"game"},{name:"Cleanup",id:"sys-cleanup",key:"cleanup"}]: KeyButton {
+                        text:tab.name;nav:true;selected:root.system-tab==tab.key;
+                        activated=>{if !self.selected { root.action("go",tab.id); }}
+                    }
+                }
+                if root.page=="system" && root.system-tab=="cleanup": VerticalLayout {
+                    spacing:Paint.gap;
+                    Rectangle {
+                        background:Paint.panel;border-radius:7px;
+                        VerticalLayout {
+                            padding:14px;spacing:10px;
+                            HorizontalLayout {
+                                spacing:10px;
+                                Heading {text:"Drive";font-size:18px;}
+                                ComboBox {
+                                    width:98px;model:root.cleanup-drives;
+                                    current-index:root.cleanup-drive;enabled:!root.cleanup-busy && root.cleanup-drives.length>0;
+                                    selected(value)=>{root.action("cleanup-drive",value);}
+                                }
+                                Rectangle {horizontal-stretch:1;}
+                                for preset in ["Minimal","Full","Reset"]: KeyButton {
+                                    text:preset;enabled:!root.cleanup-busy && root.cleanup-rows.length>0;
+                                    activated=>{root.action("cleanup-preset",preset);}
+                                }
+                            }
+                            Label {text:"Presets change the selection only. Review the scan before deleting anything.";wrap:word-wrap;color:Paint.muted;}
+                        }
+                    }
+                    HorizontalLayout {
+                        Technical {text:"CLEANUP OPERATIONS";color:Paint.accent;horizontal-stretch:1;}
+                        Technical {text:root.cleanup-selected+" / "+root.cleanup-rows.length+" selected";}
+                    }
+                    VerticalLayout {
+                        for row in root.cleanup-rows: Pressable {
+                            help:row.name+", "+row.detail;
+                            accessible-role:checkbox;accessible-checkable:true;accessible-checked:row.selected;
+                            enabled:!root.cleanup-busy;
+                            height:Paint.compact ? 46px : 52px;
+                            background:self.hovered ? Paint.selected : transparent;
+                            activated=>{root.action("cleanup-toggle",row.id);}
+                            HorizontalLayout {
+                                padding-left:9px;padding-right:10px;spacing:12px;alignment:stretch;
+                                Rectangle {width:20px;
+                                    Rectangle {
+                                        width:20px;border-radius:4px;height:20px;
+                                        border-width:1px;border-color:row.selected ? Paint.accent : Paint.muted;
+                                        background:row.selected ? Paint.accent : transparent;
+                                        Label {text:row.selected ? "✓" : "";horizontal-alignment:center;font-weight:700;color:Paint.on-accent;}
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment:center;spacing:2px;horizontal-stretch:1;
+                                    Label {text:row.name;font-weight:600;}
+                                    Label {text:row.detail;font-size:13px;color:Paint.muted;wrap:word-wrap;}
+                                }
+                                Technical {text:row.size;color:row.selected ? Paint.accent : Paint.muted;}
+                            }
+                        }
+                    }
+                    Rule {}
+                    HorizontalLayout {
+                        spacing:10px;
+                        Label {text:root.cleanup-status;wrap:word-wrap;horizontal-stretch:1;color:Paint.muted;}
+                        if root.cleanup-busy: KeyButton {text:"Cancel";activated=>{root.action("cleanup-cancel","");}}
+                        if !root.cleanup-busy: KeyButton {
+                            text:root.cleanup-ready ? "Scan again" : "Scan selected";primary:!root.cleanup-ready;
+                            enabled:root.cleanup-selected>0;
+                            activated=>{root.action("cleanup-scan","");}
+                        }
+                        if root.cleanup-ready && !root.cleanup-busy: KeyButton {
+                            text:"Clean up…";primary:true;activated=>{root.action("cleanup-delete","");}
+                        }
+                    }
+                }
+                if root.page=="system" && root.system-tab=="game": VerticalLayout {
+                    spacing:Paint.gap;
+                    Rectangle {
+                        background:Paint.panel;border-radius:7px;
+                        VerticalLayout {
+                            padding:12px;spacing:5px;
+                            Toggle {text:"Game Mode";major:true;checked:root.game-enabled;enabled:root.hdr-available;activated=>{root.action("hdr-guard-toggle","");}}
+                            Label {text:"Block selected keys while a recognized game has focus. Switch away to restore them. Works independently of Auto HDR.";wrap:word-wrap;color:Paint.muted;}
+                            if root.game-error: Label {text:"Game controls are unavailable. Try switching Game Mode off and on again.";color:Paint.error;wrap:word-wrap;}
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing:8px;
+                        Technical {text:"APPLY TO";color:Paint.accent;horizontal-stretch:1;}
+                        KeyButton {text:"All games";selected:root.game-scope=="";activated=>{root.action("hdr-guard-select","");}}
+                        KeyButton {text:"Add game…";enabled:root.hdr-available;activated=>{root.action("hdr-guard-game","");}}
+                    }
+                    if root.game-profiles.length>0: ListView {
+                        height:min(148px,root.game-profiles.length * 38px);
+                        for profile in root.game-profiles: HorizontalLayout {
+                            height:38px;spacing:8px;
+                            KeyButton {text:profile.name;selected:profile.selected;help:profile.id;activated=>{root.action("hdr-guard-select",profile.id);}}
+                            Label {text:profile.id;color:Paint.muted;overflow:elide;horizontal-stretch:1;}
+                        }
+                    }
+                    if root.game-scope=="": Label {text:"Global rules apply immediately to recognized store games and games you add. Choose Add game to customize one game.";wrap:word-wrap;color:Paint.muted;}
+                    if root.game-scope!="": VerticalLayout {
+                        Label {text:root.game-scope;overflow:elide;font-weight:600;}
+                        HorizontalLayout {
+                            Toggle {text:"Include global rules";horizontal-stretch:1;checked:root.game-inherit;activated=>{root.action("hdr-guard-inherit","");}}
+                            KeyButton {text:"Remove profile";activated=>{root.action("hdr-guard-remove-game","");}}
+                        }
+                    }
+                    Rule {}
+                    Technical {text:root.game-scope=="" ? "GLOBAL BLOCK LIST" : "GAME BLOCK LIST";color:Paint.accent;}
+                    HorizontalLayout {alignment:start;spacing:5px;
+                        for shortcut in root.game-quick: KeyButton {
+                            text:shortcut.name; selected:shortcut.selected;enabled:!shortcut.inherited;
+                            help:shortcut.inherited ? "Edit this shortcut under All games" : shortcut.name;
+                            activated=>{root.action("hdr-guard-quick",shortcut.name);}
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing:8px;
+                        InputField {hint:"Key or combination, e.g. F1, Mouse4, Ctrl+Shift+G";horizontal-stretch:1;value<=>root.game-input;accepted=>{root.action("hdr-guard-add",root.game-input);}}
+                        KeyButton {text:"Block";primary:true;enabled:root.game-input!="";activated=>{root.action("hdr-guard-add",root.game-input);}}
+                    }
+                    if root.game-rules.length==0: Label {text:"No keys blocked. Choose a shortcut above or type your own.";color:Paint.muted;}
+                    if root.game-rules.length>0: ListView {
+                        height:min(244px,root.game-rules.length * 39px);
+                        for binding in root.game-rules: HorizontalLayout {
+                            height:39px;
+                            Technical {text:binding.name;color:Paint.ink;horizontal-stretch:1;}
+                            if binding.inherited: Technical {text:"Global";}
+                            if !binding.inherited: KeyButton {text:"Unblock";help:"Unblock "+binding.name;activated=>{root.action("hdr-guard-remove",binding.name);}}
+                        }
+                    }
+                    Label {text:"Win blocks both Windows keys. Use Mouse4, Mouse5 or Middle Mouse for mouse buttons. Games that read raw input may still receive blocked keys.";wrap:word-wrap;color:Paint.muted;}
+                }
+                if root.page=="system" && root.system-tab=="hdr": VerticalLayout {
                     spacing:Paint.gap;
                     Rectangle {
                         background:Paint.panel; border-radius:7px;

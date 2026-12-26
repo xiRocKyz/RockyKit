@@ -67,6 +67,9 @@ const VISIBLE_WINDOW: u32 = WM_APP + 10;
 const TRAY_OPEN: u32 = WM_APP + 11;
 const TRAY_COMMAND: u32 = WM_APP + 12;
 const GAME_LIBRARY_READY: u32 = WM_APP + 13;
+const GAME_FOCUS: u32 = WM_APP + 14;
+const MODE_LIBRARY_READY: u32 = WM_APP + 15;
+const GUARD_STATUS: u32 = WM_APP + 16;
 const TRAY_ICON: u32 = 1;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1; // shellapi.h combines NIN_SELECT with NINF_KEY.
 const DEBOUNCE: usize = 1;
@@ -91,6 +94,7 @@ const SWITCH_FULLSCREEN: u32 = 21;
 const SWITCH_RTX_VIDEO: u32 = 22;
 const SWITCH_STEAM: u32 = 23;
 const SWITCH_NUVIO: u32 = 24;
+const SWITCH_GAME: u32 = 25;
 const FIRST_SITE: u32 = 32;
 const FIRST_MODE: u32 = 48;
 const FIRST_PAUSE: u32 = 56;
@@ -123,6 +127,8 @@ thread_local! {
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static EVENT_PENDING: Cell<bool> = const { Cell::new(false) };
     static SHORTCUT_MASK: Cell<u8> = const { Cell::new(0) };
+    static GUARD_FAILED: Cell<bool> = const { Cell::new(false) };
+    static GUARD_ENABLED: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn window() -> HWND {
@@ -179,6 +185,24 @@ pub(super) fn shortcuts_ready() -> bool {
         && mask == 0
 }
 
+pub(super) fn game_error() -> bool {
+    let hwnd = window();
+    let mut result = 0;
+    !hwnd.is_null()
+        && unsafe {
+            SendMessageTimeoutW(
+                hwnd,
+                GUARD_STATUS,
+                0,
+                0,
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                120,
+                &mut result,
+            )
+        } != 0
+        && result != 0
+}
+
 pub struct WorkbenchPresence(Option<OwnedHandle>);
 
 impl WorkbenchPresence {
@@ -212,7 +236,7 @@ fn starts_with_windows(path: &Path) -> bool {
 }
 
 fn needs_tray(prefs: &Preferences, startup: bool, workbench: bool) -> bool {
-    prefs.enabled || prefs.shortcuts || startup || workbench
+    prefs.enabled || prefs.game_mode.enabled || prefs.shortcuts || startup || workbench
 }
 
 fn reload() {
@@ -230,9 +254,9 @@ pub fn apply(enabled: bool) -> io::Result<()> {
         }
     } else if enabled
         || workbench_open()
-        || Preferences::path()
-            .as_deref()
-            .is_some_and(|path| starts_with_windows(path) || Preferences::load(path).shortcuts)
+        || Preferences::path().as_deref().is_some_and(|path| {
+            needs_tray(&Preferences::load(path), starts_with_windows(path), false)
+        })
     {
         let executable = std::env::current_exe()?;
         Command::new(executable).arg("--hdr-agent").spawn()?;
@@ -312,6 +336,11 @@ unsafe extern "system" fn on_event(
     _: u32,
     _: u32,
 ) {
+    if event == EVENT_SYSTEM_FOREGROUND && GUARD_ENABLED.get() {
+        if unsafe { PostMessageW(AGENT_WINDOW.get(), GAME_FOCUS, 0, 0) } != 0 {
+            return;
+        }
+    }
     if EVENT_PENDING.get()
         || hwnd.is_null()
         || child != CHILDID_SELF as i32
@@ -474,7 +503,7 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
                 let label = title(hwnd);
                 if let Some(signal) = super::mpv_marker(&label) {
                     state.signal = Some(signal || state.signal == Some(true));
-                } else if state.labels {
+                } else if state.signal.is_none() && state.labels {
                     state.visible_players += 1;
                     state.source = super::media::source(&label);
                     let range = super::media_label_range(&label);
@@ -586,6 +615,7 @@ struct ProcessWatch {
     first_seen: Instant,
     prelaunch: bool,
     game_triggered: bool,
+    automatic_game: bool,
 }
 
 impl ProcessWatch {
@@ -629,6 +659,9 @@ impl Drop for ProcessWatch {
 
 struct Agent {
     hwnd: HWND,
+    guard: super::game_mode::Guard,
+    mode_games: Option<Vec<super::InstalledGame>>,
+    mode_scan: Option<Receiver<Vec<super::InstalledGame>>>,
     prefs_path: PathBuf,
     prefs: Preferences,
     foreground_hook: Option<Hook>,
@@ -657,6 +690,67 @@ struct Agent {
 }
 
 impl Agent {
+    fn game_focus(&mut self) {
+        self.guard.clear();
+        if !GUARD_ENABLED.get() {
+            return;
+        }
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.is_null() {
+            return;
+        }
+        let owner = pid(hwnd);
+        if owner == 0 || owner == unsafe { GetCurrentProcessId() } {
+            return;
+        }
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, owner) };
+        if handle.is_null() {
+            return;
+        }
+        let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+        if let Some(path) = executable(handle.as_raw_handle())
+            && hwnd == unsafe { GetForegroundWindow() }
+        {
+            let installed = self.guard.focus(
+                hwnd,
+                &path,
+                &self.prefs,
+                self.mode_games.as_deref().unwrap_or_default(),
+            );
+            let library_failed = self.prefs.game_mode.discover()
+                && self.mode_scan.is_none()
+                && self.mode_games.is_none();
+            GUARD_FAILED.set(!installed || self.foreground_hook.is_none() || library_failed);
+        }
+    }
+
+    fn configure_game_mode(&mut self) {
+        let active = !self.stopping && self.prefs.game_mode.active();
+        GUARD_ENABLED.set(active);
+        GUARD_FAILED.set(active && self.foreground_hook.is_none());
+        if !active || !self.prefs.game_mode.discover() {
+            self.mode_games = None;
+            self.mode_scan = None;
+        } else if self.mode_games.is_none() && self.mode_scan.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let hwnd = self.hwnd as usize;
+            if std::thread::Builder::new()
+                .name("game-library".into())
+                .spawn(move || {
+                    if tx.send(library::input_games()).is_ok() {
+                        unsafe { PostMessageW(hwnd as HWND, MODE_LIBRARY_READY, 0, 0) };
+                    }
+                })
+                .is_ok()
+            {
+                self.mode_scan = Some(rx)
+            } else {
+                GUARD_FAILED.set(true)
+            }
+        }
+        self.game_focus();
+    }
+
     fn tracking(&self) -> bool {
         self.prefs.enabled && !self.paused && !self.stopping && self.prefs.mode == Mode::Automatic
     }
@@ -703,6 +797,10 @@ impl Agent {
         };
         self.game_library_scan = None;
         self.automatic_games = games;
+        for watch in &mut self.watches {
+            watch.automatic_game =
+                matches_automatic_game(&self.automatic_games, &self.prefs, &watch.path);
+        }
         if self.tracking() {
             self.foreground = null_mut();
             self.remember_foreground();
@@ -753,15 +851,19 @@ impl Agent {
         self.bound_keys = desired;
         SHORTCUT_MASK.set(failed);
         self.rtx_video = self.prefs.rtx_video && hdr_win::registry::rtx_video_hdr() == Some(true);
-        if self.tracking() {
+        if self.tracking() || (!self.stopping && self.prefs.game_mode.active()) {
             if self.foreground_hook.is_none() {
                 self.foreground_hook = Hook::install(EVENT_SYSTEM_FOREGROUND, 0);
             }
+        } else {
+            self.foreground_hook = None;
+        }
+        self.configure_game_mode();
+        if self.tracking() {
             if self.show_hook.is_none() {
                 self.show_hook = Hook::with_callback(EVENT_OBJECT_SHOW, 0, Some(on_window_show));
             }
         } else {
-            self.foreground_hook = None;
             self.show_hook = None;
         }
         if self.tracking() && !self.prefs.video_disabled {
@@ -780,10 +882,9 @@ impl Agent {
                 (watch.player == Some(Player::Embedded) && !self.prefs.video_disabled)
                     .then_some(Player::Embedded)
             });
-            if player.is_none()
-                && !self.prefs.watches_game(&watch.path)
-                && !matches_automatic_game(&self.automatic_games, &self.prefs, &watch.path)
-            {
+            watch.automatic_game =
+                matches_automatic_game(&self.automatic_games, &self.prefs, &watch.path);
+            if player.is_none() && !self.prefs.watches_game(&watch.path) && !watch.automatic_game {
                 return false;
             }
             if player != watch.player {
@@ -889,15 +990,15 @@ impl Agent {
                 (!child.is_null() && visible_window(child, pid)).then_some(Player::Embedded)
             })
         };
+        let automatic_game =
+            !prelaunch && matches_automatic_game(&self.automatic_games, &self.prefs, &path);
         let valid = if prelaunch {
             std::env::current_exe()
                 .ok()
                 .and_then(|exe| exe.into_os_string().into_string().ok())
                 .is_some_and(|exe| super::same_path(&exe, &path))
         } else {
-            player.is_some()
-                || self.prefs.watches_game(&path)
-                || matches_automatic_game(&self.automatic_games, &self.prefs, &path)
+            player.is_some() || self.prefs.watches_game(&path) || automatic_game
         };
         if !valid {
             if !prelaunch
@@ -946,6 +1047,7 @@ impl Agent {
             first_seen: Instant::now(),
             prelaunch,
             game_triggered: false,
+            automatic_game,
         };
         watch.configure_hooks();
         self.watches.push(watch);
@@ -1000,8 +1102,9 @@ impl Agent {
                 continue;
             }
             let game_id = self.prefs.game_id(&watch.path);
-            let automatic_game = game_id.is_none()
-                && matches_automatic_game(&self.automatic_games, &self.prefs, &watch.path);
+            // The executable cannot change during this watch. Preferences and
+            // Steam library changes update the match outside the event loop.
+            let automatic_game = game_id.is_none() && watch.automatic_game;
             let game = game_id.is_some_and(|id| {
                 let delay = self.prefs.game_timing.get(id).copied().unwrap_or_default();
                 let start = watch.first_seen + Duration::from_secs(delay.start_seconds.into());
@@ -1024,6 +1127,15 @@ impl Agent {
                         .filter(|_| player != Player::Nuvio || observed_nuvio);
                     let uses_nuvio_label = observed_nuvio && playback.transfer.or(pipe).is_none();
                     let decoded = playback.transfer.or(pipe);
+                    // A confirmed SDR signal supersedes labels and local probes.
+                    // Keep the explicit browser and RTX overrides available.
+                    if decoded == Some(false)
+                        && player != Player::Browser
+                        && (!self.rtx_video || player == Player::Nuvio)
+                    {
+                        watch.local_probe.resolve(None, decoded, self.hwnd);
+                        return false;
+                    }
                     let title = if decoded.is_none()
                         && matches!(player, Player::Browser | Player::Legacy | Player::Custom)
                         && (!self.prefs.video_labels_disabled || player == Player::Browser)
@@ -1346,6 +1458,7 @@ impl Agent {
                 self.change_settings(|prefs| prefs.steam_hdr_disabled = !prefs.steam_hdr_disabled)
             }
             SWITCH_HDR => self.change_settings(Preferences::toggle_hdr),
+            SWITCH_GAME => self.change_settings(|p| p.game_mode.enabled = !p.game_mode.enabled),
             SWITCH_STARTUP if Preferences::path().as_deref() == Some(&self.prefs_path) => {
                 match startup::set(!startup::enabled()) {
                     Ok(()) => self.reload_settings(),
@@ -1500,6 +1613,8 @@ fn player_window(process: u32) -> Option<HWND> {
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if msg == STATUS {
         return CURRENT_STATUS.get() as LRESULT;
+    } else if msg == GUARD_STATUS {
+        return GUARD_FAILED.get() as LRESULT;
     } else if msg == SHORTCUT_STATUS {
         return SHORTCUT_MASK.get().into();
     } else if msg == TRAY {
@@ -1624,147 +1739,159 @@ fn tray_menu(agent: &Agent, displays: &[display::Display]) -> u32 {
             Status::Off => w!("Automatic HDR switching is off"),
             Status::NuvioFormatUnavailable => w!("Video HDR format unknown"),
         };
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status);
-        AppendMenuW(menu, MF_SEPARATOR, 0, null());
         let prefs = &agent.prefs;
         let video = prefs.enabled && !prefs.video_disabled;
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        item(menu, SWITCH_HDR, "Auto HDR", Some(prefs.enabled), true);
         item(
             menu,
-            SWITCH_HDR,
-            "Automatic HDR switching",
-            Some(prefs.enabled),
+            SWITCH_GAME,
+            "Game Mode",
+            Some(prefs.game_mode.enabled),
             true,
         );
-        item(
-            menu,
-            SWITCH_STARTUP,
-            "Start with Windows",
-            Some(starts_with_windows(&agent.prefs_path)),
-            true,
-        );
-        item(
-            menu,
-            SWITCH_SHORTCUTS,
-            "Global shortcuts",
-            Some(prefs.shortcuts),
-            true,
-        );
-        submenu(menu, w!("HDR mode"), |popup| {
-            for (index, mode) in Mode::ALL.into_iter().enumerate() {
-                item(
-                    popup,
-                    FIRST_MODE + index as u32,
-                    mode.label(),
-                    Some(prefs.enabled && prefs.mode == mode),
-                    prefs.enabled,
+        if GUARD_FAILED.get() {
+            item(menu, 0, "Game controls unavailable", None, false);
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        submenu(menu, w!("HDR controls"), |menu| {
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status);
+            AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            submenu(menu, w!("HDR mode"), |popup| {
+                for (index, mode) in Mode::ALL.into_iter().enumerate() {
+                    item(
+                        popup,
+                        FIRST_MODE + index as u32,
+                        mode.label(),
+                        Some(prefs.enabled && prefs.mode == mode),
+                        prefs.enabled,
+                    );
+                }
+            });
+            item(
+                menu,
+                SWITCH_STEAM,
+                "HDR-ready Steam games",
+                Some(!prefs.steam_hdr_disabled),
+                true,
+            );
+            let pause = if let Some(until) = agent.pause_until {
+                let minutes = until
+                    .saturating_duration_since(Instant::now())
+                    .as_secs()
+                    .div_ceil(60);
+                format!("Pause HDR switching ({minutes} min left)")
+            } else {
+                "Pause HDR switching".to_owned()
+            };
+            item(menu, PAUSE, &pause, Some(agent.paused), prefs.enabled);
+            if prefs.enabled {
+                submenu(menu, w!("Pause for"), |popup| {
+                    for (index, minutes) in PAUSE_MINUTES.into_iter().enumerate() {
+                        item(
+                            popup,
+                            FIRST_PAUSE + index as u32,
+                            &format!("{minutes} minutes"),
+                            None,
+                            true,
+                        );
+                    }
+                });
+            }
+            if agent.active_game().is_some() {
+                AppendMenuW(
+                    menu,
+                    MF_STRING,
+                    FORGET_GAME as usize,
+                    w!("Stop switching for this game"),
                 );
             }
         });
-        item(
-            menu,
-            SWITCH_STEAM,
-            "HDR-ready Steam games",
-            Some(!prefs.steam_hdr_disabled),
-            true,
-        );
-        item(
-            menu,
-            SWITCH_VIDEO,
-            "Video detection",
-            Some(video),
-            prefs.enabled,
-        );
-        if super::player_setup::nuvio::available() {
+        submenu(menu, w!("Video playback"), |menu| {
             item(
                 menu,
-                SWITCH_NUVIO,
-                "Built-in player HDR reader",
-                Some(video && prefs.nuvio_selected()),
-                video,
+                SWITCH_VIDEO,
+                "Video detection",
+                Some(video),
+                prefs.enabled,
             );
-        }
-        item(
-            menu,
-            SWITCH_LABELS,
-            "HDR media labels",
-            Some(video && !prefs.video_labels_disabled),
-            video,
-        );
-        item(
-            menu,
-            SWITCH_FULLSCREEN,
-            "Fullscreen only",
-            Some(video && prefs.fullscreen_video),
-            video,
-        );
-        item(
-            menu,
-            SWITCH_RTX_VIDEO,
-            "RTX Video HDR",
-            Some(video && prefs.rtx_video),
-            video,
-        );
-        submenu(menu, w!("Streaming sites"), |popup| {
-            for (index, site) in StreamingSite::ALL.into_iter().enumerate() {
+            if super::player_setup::nuvio::available() {
                 item(
-                    popup,
-                    FIRST_SITE + index as u32,
-                    site.label(),
-                    Some(video && prefs.streaming_sites.contains(&site)),
+                    menu,
+                    SWITCH_NUVIO,
+                    "Built-in player HDR reader",
+                    Some(video && prefs.nuvio_selected()),
                     video,
                 );
             }
-        });
-        AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        for (index, display) in displays.iter().enumerate() {
-            let label = format!(
-                "{}  {}{}",
-                display.gdi.trim_start_matches(r"\\.\DISPLAY"),
-                display.name.replace('&', "&&"),
-                if display.primary { " (primary)" } else { "" }
+            item(
+                menu,
+                SWITCH_LABELS,
+                "HDR media labels",
+                Some(video && !prefs.video_labels_disabled),
+                video,
             );
             item(
                 menu,
-                FIRST_DISPLAY + index as u32,
-                &label,
-                Some(display.enabled),
-                true,
+                SWITCH_FULLSCREEN,
+                "Fullscreen only",
+                Some(video && prefs.fullscreen_video),
+                video,
             );
-        }
-        if !displays.is_empty() {
-            AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        }
-        let pause = if let Some(until) = agent.pause_until {
-            let minutes = until
-                .saturating_duration_since(Instant::now())
-                .as_secs()
-                .div_ceil(60);
-            format!("Pause HDR switching ({minutes} min left)")
-        } else {
-            "Pause HDR switching".to_owned()
-        };
-        item(menu, PAUSE, &pause, Some(agent.paused), prefs.enabled);
-        if prefs.enabled {
-            submenu(menu, w!("Pause for"), |popup| {
-                for (index, minutes) in PAUSE_MINUTES.into_iter().enumerate() {
+            item(
+                menu,
+                SWITCH_RTX_VIDEO,
+                "RTX Video HDR",
+                Some(video && prefs.rtx_video),
+                video,
+            );
+            submenu(menu, w!("Streaming sites"), |popup| {
+                for (index, site) in StreamingSite::ALL.into_iter().enumerate() {
                     item(
                         popup,
-                        FIRST_PAUSE + index as u32,
-                        &format!("{minutes} minutes"),
-                        None,
+                        FIRST_SITE + index as u32,
+                        site.label(),
+                        Some(video && prefs.streaming_sites.contains(&site)),
+                        video,
+                    );
+                }
+            });
+        });
+        if !displays.is_empty() {
+            submenu(menu, w!("Displays"), |menu| {
+                for (index, display) in displays.iter().enumerate() {
+                    let label = format!(
+                        "{}  {}{}",
+                        display.gdi.trim_start_matches(r"\\.\DISPLAY"),
+                        display.name.replace('&', "&&"),
+                        if display.primary { " (primary)" } else { "" }
+                    );
+                    item(
+                        menu,
+                        FIRST_DISPLAY + index as u32,
+                        &label,
+                        Some(display.enabled),
                         true,
                     );
                 }
             });
         }
-        if agent.active_game().is_some() {
-            AppendMenuW(
+        submenu(menu, w!("Preferences"), |menu| {
+            item(
                 menu,
-                MF_STRING,
-                FORGET_GAME as usize,
-                w!("Stop switching for this game"),
+                SWITCH_STARTUP,
+                "Start with Windows",
+                Some(starts_with_windows(&agent.prefs_path)),
+                true,
             );
-        }
+            item(
+                menu,
+                SWITCH_SHORTCUTS,
+                "Global shortcuts",
+                Some(prefs.shortcuts),
+                true,
+            );
+        });
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, QUIT as usize, w!("Restore HDR and quit"));
         let mut at = POINT::default();
@@ -1864,6 +1991,9 @@ pub fn run(path: &Path) -> io::Result<()> {
     let tray_active = tray_icon(hwnd, Status::Watching, NIM_ADD);
     let mut agent = Agent {
         hwnd,
+        guard: Default::default(),
+        mode_games: None,
+        mode_scan: None,
         prefs_path: path.to_owned(),
         prefs,
         foreground_hook: None,
@@ -1950,6 +2080,19 @@ pub fn run(path: &Path) -> io::Result<()> {
             }
             RELOAD => agent.reload_settings(),
             GAME_LIBRARY_READY => agent.game_library_ready(),
+            GAME_FOCUS => {
+                agent.game_focus();
+                if agent.tracking() {
+                    agent.schedule(false);
+                }
+            }
+            MODE_LIBRARY_READY => {
+                if let Some(games) = agent.mode_scan.as_ref().and_then(|r| r.try_recv().ok()) {
+                    agent.mode_scan = None;
+                    agent.mode_games = Some(games);
+                    agent.game_focus();
+                }
+            }
             TRAY_COMMAND => agent.command(message.wParam as u32),
             STOP => agent.command(QUIT),
             PLAYBACK_SIGNAL if matches!(message.lParam, 1 | 2) => {
@@ -2004,7 +2147,9 @@ mod tests {
         let path = folder.path().join("hdr-v1.json");
         let off = hdr_core::shortcut::Binding::Off;
         Preferences {
-            enabled: true,
+            // Exercise source switches with the master off so this control test
+            // never acts on playback or games running on the test machine.
+            enabled: false,
             video_disabled: true,
             shortcut_keys: hdr_core::shortcut::Shortcuts {
                 toggle_hdr: off.clone(),
@@ -2039,26 +2184,32 @@ mod tests {
                         id as usize,
                         0,
                         SMTO_ABORTIFHUNG,
-                        750,
+                        3000,
                         &mut result,
                     )
                 },
-                0
+                0,
+                "tray command {id} failed"
             );
         };
         let result = std::panic::catch_unwind(|| {
-            assert!(until(&|| status() == Some(Status::Watching)));
+            assert!(until(&|| status() == Some(Status::Off)));
             assert!(!Preferences::load(&path).steam_hdr_disabled);
             command(SWITCH_STEAM);
             assert!(until(&|| Preferences::load(&path).steam_hdr_disabled));
             command(SWITCH_STEAM);
             assert!(until(&|| !Preferences::load(&path).steam_hdr_disabled));
+            command(SWITCH_STEAM);
+            assert!(until(&|| Preferences::load(&path).steam_hdr_disabled));
             command(SWITCH_VIDEO);
-            assert!(until(&|| Preferences::load(&path).use_nuvio()));
+            assert!(until(&|| !Preferences::load(&path).video_disabled));
+            assert!(Preferences::load(&path).nuvio_selected());
             command(SWITCH_NUVIO);
-            assert!(until(&|| !Preferences::load(&path).use_nuvio()));
+            assert!(until(&|| !Preferences::load(&path).nuvio_selected()));
             command(SWITCH_VIDEO);
             assert!(until(&|| Preferences::load(&path).video_disabled));
+            command(SWITCH_HDR);
+            assert!(until(&|| status() == Some(Status::Watching)));
             command(FIRST_PAUSE);
             assert!(until(&|| status() == Some(Status::Paused)));
             command(PAUSE);
@@ -2069,12 +2220,17 @@ mod tests {
             assert!(!window().is_null());
             command(SWITCH_SHORTCUTS);
             assert!(until(&|| Preferences::load(&path).shortcuts));
+            command(SWITCH_GAME);
+            assert!(until(&|| Preferences::load(&path).game_mode.enabled));
             drop(workbench);
             assert!(until(&|| status() == Some(Status::Off)));
             assert!(!window().is_null());
             command(SWITCH_SHORTCUTS);
+            assert!(until(&|| !Preferences::load(&path).shortcuts));
+            assert!(!window().is_null());
+            command(SWITCH_GAME);
             assert!(until(&|| window().is_null()));
-            assert!(!Preferences::load(&path).shortcuts);
+            assert!(!Preferences::load(&path).game_mode.enabled);
         });
         if !host.is_finished() {
             unsafe { PostMessageW(window(), STOP, 0, 0) };
@@ -2095,6 +2251,9 @@ mod tests {
         assert!(!needs_tray(&prefs, false, false));
         assert!(needs_tray(&prefs, true, false));
         assert!(needs_tray(&prefs, false, true));
+        let mut only_game = Preferences::default();
+        only_game.game_mode.enabled = true;
+        assert!(needs_tray(&only_game, false, false));
     }
 
     #[test]

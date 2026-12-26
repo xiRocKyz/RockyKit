@@ -5,6 +5,25 @@ use base64::{
 use num_bigint::BigInt;
 use serde_json::value::RawValue;
 
+// System actions are searchable without creating Workbench drafts or tabs.
+pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
+    (
+        "system",
+        "System · Auto HDR",
+        "automatic hdr switching displays playback video steam",
+    ),
+    (
+        "sys-game",
+        "System · Game Mode",
+        "block keys keyboard mouse buttons shortcuts games profiles",
+    ),
+    (
+        "sys-cleanup",
+        "System · Cleanup",
+        "clean up disk drive space temporary files caches recycle bin",
+    ),
+];
+
 pub struct Tool {
     pub id: &'static str,
     pub name: &'static str,

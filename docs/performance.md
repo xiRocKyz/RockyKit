@@ -1,5 +1,38 @@
 # Native performance baseline
 
+## Local System tabs
+
+Windows x64 with the Workbench closed and the HDR watcher running. Each observation averages twelve one-second process memory samples. CPU time is the change in the Windows process counter over the interval.
+
+| Watcher | Working set | Private committed memory | CPU time |
+| --- | ---: | ---: | ---: |
+| Previous local executable, already running | 19.70 MiB | 2.73 MiB | 0 ms |
+| System tabs build, after restart | 16.08 MiB | 2.20 MiB | 0 ms |
+
+The processes had different uptimes and playback histories, so the difference cannot establish a memory improvement. This checks idle overhead only. A cleanup scan and an active game's input filters were outside the sample. The new executable grew from 30,103,552 to 32,007,680 bytes. No new runtime dependency or permanent worker was added.
+
+## Watcher playback comparison
+
+Windows x64 release builds, Workbench closed. The local build is based on 0.3.2. Version 0.3.0 predates the embedded reader. Version 0.3.1 has the same watcher source as 0.3.2. Each row gives the watcher's mean working set and private committed bytes in MiB, followed by millions of process cycles per second from QueryProcessCycleTime.
+
+| Build | Workload | Working set | Private | M cycles/s |
+| --- | --- | ---: | ---: | ---: |
+| 0.3.0 | Idle | 13.56 | 2.18 | 0.000 |
+| 0.3.2 | Idle | 13.78 | 2.34 | 0.000 |
+| Local | Idle | 13.72 | 2.19 | 0.000 |
+| 0.3.0 | Built-in SDR | 13.61 | 2.16 | 0.121 |
+| 0.3.2 | Built-in SDR | 13.91 | 2.31 | 0.127 |
+| Local | Built-in SDR | 13.76 | 2.17 | 0.138 |
+| 0.3.0 | Fullscreen PQ | 13.63 | 2.12 | 0.000 |
+| 0.3.2 | Fullscreen PQ | 13.92 | 2.27 | 0.000 |
+| Local | Fullscreen PQ | 13.77 | 2.12 | 0.000 |
+
+Run one watcher at a time with automatic game and fullscreen video detection enabled. The matched pass ran local, 0.3.2 and 0.3.0 in that order. After three seconds settling at idle, sample memory once a second for 12 seconds and record CPU time and cycle deltas across the interval. Repeat after five seconds in the Nuvio 1.1.44 smoke window with a fresh profile and a 42-second 320×180 HEVC SDR fixture. Verify the bundled reader is loaded for both newer builds. Finally play the same length PQ fixture in fullscreen mpv with the RockyKit script, wait two seconds after the watcher becomes active, measure for 12 seconds and check that HDR is released on exit. Separate physical checks used unlabelled HTTP SDR, PQ and HLG streams in the built-in player.
+
+Windows reported zero additional process CPU time in each matched interval. Cycle counts show small differences during SDR playback. An earlier pair of runs recorded up to 0.39% of one CPU core for the watcher, so the data do not establish a CPU speedup. The player's own process, which includes the reader, varied from 0.78% to 3.91% of one core and 737–745 MiB private in the matched SDR run. It is excluded from the watcher figures. These short samples do not isolate reader overhead, measure startup or predict sustained 4K decoding cost.
+
+The local executable is 30,103,552 bytes, down from 30,127,104 in 0.3.2. Setup compares files in 4 KiB chunks. A local Matroska file with complete track metadata in the first 4 KiB now needs only that prefix. Tests confirm larger headers can still use 32 KiB or the full 512 KiB budget.
+
 ## RockyKit 0.3.0
 
 Windows x64, MSVC release, Slint software renderer. Two launches per screen on the HDR test PC, alternating between Home and System. Each run waited 800 ms after the main window handle appeared, then sampled process CPU for two seconds. Figures cover the foreground application with no files open. The separate tray watcher is excluded.

@@ -104,19 +104,17 @@ pub fn inspect(path: &Path) -> Option<bool> {
         }
     }
     let mut f = File::open(path).ok()?;
-    if !f.metadata().ok()?.is_file() {
+    let metadata = f.metadata().ok()?;
+    if !metadata.is_file() {
         return None;
     }
     let mut header = [0; 8];
     f.read_exact(&mut header).ok()?;
-    f.rewind().ok()?;
     if header[..4] == [0x1a, 0x45, 0xdf, 0xa3] {
-        let mut data = Vec::new();
-        f.take(LIMIT as u64).read_to_end(&mut data).ok()?;
-        matroska(&data)
+        matroska_header(&mut f, header, metadata.len())
     } else if &header[4..] == b"ftyp" {
         // A movie box can follow several GiB of media. Seek over it without decoding.
-        let size = f.metadata().ok()?.len();
+        let size = metadata.len();
         let mut at = 0;
         for _ in 0..64 {
             f.seek(SeekFrom::Start(at)).ok()?;
@@ -197,8 +195,27 @@ fn find(mut data: &[u8], wanted: u64) -> Option<&[u8]> {
     None
 }
 
-fn matroska(data: &[u8]) -> Option<bool> {
-    let mut tracks = find(find(data, 0x18538067)?, 0x1654ae6b)?;
+fn matroska_header(reader: &mut impl Read, header: [u8; 8], length: u64) -> Option<bool> {
+    // A complete Tracks element contains every track, including any that
+    // would make the transfer ambiguous. Never decide on a partial element.
+    let limit = length.min(LIMIT as u64) as usize;
+    let mut data = Vec::with_capacity(limit.min(4096));
+    data.extend_from_slice(&header);
+    for size in [4096, 32768, LIMIT] {
+        let start = data.len();
+        data.resize(size.min(limit), 0);
+        reader.read_exact(data.get_mut(start..)?).ok()?;
+        if let Some(tracks) = find(&data, 0x18538067).and_then(|s| find(s, 0x1654ae6b)) {
+            return track_transfer(tracks);
+        }
+        if data.len() == limit {
+            break;
+        }
+    }
+    None
+}
+
+fn track_transfer(mut tracks: &[u8]) -> Option<bool> {
     let mut video = None;
     while !tracks.is_empty() {
         let (id, entry) = element(&mut tracks)?;
@@ -474,10 +491,37 @@ mod tests {
                 0x18, 0x53, 0x80, 0x67, 0xff, 0x16, 0x54, 0xae, 0x6b, 0x8e, 0xae, 0x8c, 0x83, 0x81,
                 1, 0xe0, 0x87, 0x55, 0xb0, 0x84, 0x55, 0xba, 0x81, code,
             ];
-            for n in 0..sample.len() {
-                assert_eq!(matroska(&sample[..n]), None);
+            for n in 8..sample.len() {
+                assert_eq!(
+                    matroska_header(
+                        &mut &sample[8..n],
+                        sample[..8].try_into().unwrap(),
+                        n as u64
+                    ),
+                    None
+                );
             }
-            assert_eq!(matroska(&sample), wanted);
+            for (padding, expected) in [(0, 4096), (4080, 32768), (32768, LIMIT)] {
+                let mut bytes = sample[..4].to_vec();
+                // Use a four-byte segment length so the padding is inside it.
+                let segment_len = padding + 5 + (sample.len() - 5) as u32;
+                bytes.extend_from_slice(&(0x10000000u32 + segment_len).to_be_bytes());
+                bytes.push(0xec);
+                bytes.extend_from_slice(&(0x10000000u32 + padding).to_be_bytes());
+                bytes.resize(bytes.len() + padding as usize, 0);
+                bytes.extend_from_slice(&sample[5..]);
+                bytes.resize(LIMIT * 2, 0);
+                let mut rest = &bytes[8..];
+                assert_eq!(
+                    matroska_header(
+                        &mut rest,
+                        bytes[..8].try_into().unwrap(),
+                        bytes.len() as u64
+                    ),
+                    wanted
+                );
+                assert_eq!(bytes.len() - rest.len(), expected);
+            }
         }
         assert_eq!(movie(&[0; 128]), None);
         assert_eq!(hevc(&[0xff; 128]), None);

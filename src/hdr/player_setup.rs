@@ -75,12 +75,17 @@ fn matches_file(path: &Path, bytes: &[u8]) -> bool {
     File::open(path).is_ok_and(|file| matches_contents(&file, bytes))
 }
 
-fn matches_contents(file: &File, bytes: &[u8]) -> bool {
-    let mut data = Vec::new();
-    file.take(bytes.len() as u64 + 1)
-        .read_to_end(&mut data)
-        .is_ok()
-        && data == bytes
+fn matches_contents(mut file: &File, bytes: &[u8]) -> bool {
+    // Compare even the bundled playback library in bounded chunks. Keep
+    // the last read to detect trailing bytes on a changing file.
+    let mut data = [0; 4096];
+    for expected in bytes.chunks(data.len()) {
+        let chunk = &mut data[..expected.len()];
+        if file.read_exact(chunk).is_err() || chunk != expected {
+            return false;
+        }
+    }
+    matches!(file.read(&mut data[..1]), Ok(0))
 }
 
 fn add_file(path: &Path, bytes: &[u8]) -> bool {
@@ -124,6 +129,20 @@ fn remove_file(path: &Path, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compares_owned_files_across_chunks_and_rejects_trailing_data() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("component");
+        let mut bytes = vec![7; 8193];
+        fs::write(&path, &bytes).unwrap();
+        assert!(matches_file(&path, &bytes));
+        assert!(!matches_file(&path, &bytes[..8192]));
+        bytes[4096] = 8;
+        assert!(!matches_file(&path, &bytes));
+        remove_file(&path, &bytes);
+        assert!(path.is_file());
+    }
 
     #[test]
     fn automatically_stages_only_owned_player_files() {

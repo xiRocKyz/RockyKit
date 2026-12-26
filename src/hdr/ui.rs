@@ -38,6 +38,12 @@ pub fn refresh(ui: &Workbench) {
         .as_deref()
         .map(Preferences::load)
         .unwrap_or_default();
+    #[cfg(windows)]
+    if ui.get_system_tab() == "game" {
+        super::game_mode::refresh(ui, &prefs.game_mode);
+        refresh_summary(ui);
+        return;
+    }
     ui.set_hdr_enabled(prefs.enabled);
     ui.set_hdr_steam(!prefs.steam_hdr_disabled);
     let titles = ui.get_hdr_steam_titles();
@@ -189,6 +195,17 @@ pub fn action(ui: &Workbench, action: &str, value: &str) {
     };
     let mut prefs = Preferences::load(&path);
     match action {
+        #[cfg(windows)]
+        a if a.starts_with("hdr-guard-") => {
+            match super::game_mode::edit(ui, &mut prefs.game_mode, a, value) {
+                Ok(true) => (),
+                Ok(false) => return,
+                Err(message) => {
+                    ui.set_notice(message.into());
+                    return;
+                }
+            }
+        }
         "hdr-toggle" if cfg!(windows) => prefs.toggle_hdr(),
         "hdr-steam" if cfg!(windows) => prefs.steam_hdr_disabled = !prefs.steam_hdr_disabled,
         "hdr-steam-title" if cfg!(windows) => {
@@ -503,6 +520,11 @@ fn apply(enabled: bool) -> io::Result<()> {
 }
 
 pub fn leave(ui: &Workbench) {
+    ui.set_game_scope("".into());
+    ui.set_game_input("".into());
+    ui.set_game_profiles(ModelRc::default());
+    ui.set_game_rules(ModelRc::default());
+    ui.set_game_quick(ModelRc::default());
     ui.set_hdr_scan_generation(ui.get_hdr_scan_generation().wrapping_add(1));
     ui.set_hdr_discovered(ModelRc::default());
     ui.set_hdr_steam_titles(ModelRc::default());
@@ -665,7 +687,7 @@ fn refresh_soon(ui: &Workbench) {
     let weak = ui.as_weak();
     slint::Timer::single_shot(Duration::from_millis(550), move || {
         if let Some(ui) = weak.upgrade() {
-            if ui.get_page() == "system" {
+            if ui.get_page() == "system" && ui.get_system_tab() != "cleanup" {
                 refresh(&ui);
             } else {
                 #[cfg(windows)]

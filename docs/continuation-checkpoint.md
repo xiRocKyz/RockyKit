@@ -51,3 +51,13 @@ Use `ROCKYKIT_TEST_NUVIO_BACKEND=bundled` and leave `ROCKYKIT_TEST_STOCK_NUVIO` 
 ## RockyKit 0.3.2
 
 Manual update checks use the latest public release’s SHA256SUMS.txt when the GitHub API returns 403 or 429. Keep the small ZIP first and the full ZIP second in this manifest. Both must carry the same stable version. Run the ignored `updates::tests::published_release` test with `ROCKYKIT_CHECK_RELEASE` set to the expected published version or to `1` to require at least the current build.
+
+## Watcher performance
+
+The local build after 0.3.2 reuses automatic game matches until a preference or Steam library change. Local Matroska probes only return early for a complete Tracks element. Preserve the 512 KiB fallback and tests for delayed metadata, mixed child signals and file ownership. See [measurements](performance.md#watcher-playback-comparison).
+
+## System tabs · local development
+
+The local build keeps the 0.3.2 version. Publication is on hold. System pages are searchable actions in `src/tools.rs`. The Workbench tool count stays at 89. See [System features](system-tools.md) for the three-tab navigation, input profiles, cleanup limits and tray lifecycle.
+
+Game Mode uses the existing foreground event loop and optional v1 settings. One store lookup runs when global blocking becomes active. The guard releases its hooks when focus moves away. Cleanup scans on a short-lived worker, stores a bounded selection only in memory and discards it on navigation. Use the disposable fixture tests for deletion checks. Real Recycle Bin contents are outside the test fixtures.

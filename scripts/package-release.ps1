@@ -33,6 +33,7 @@ foreach ($dir in @($dist, "$app/licenses", "$app/docs", "$app/scripts")) {
 Copy-Item -LiteralPath $exe.FullName, $Runtime, "$root/README.md", "$root/THIRD-PARTY-NOTICES.md" -Destination $app
 Copy-Item -LiteralPath "$root/licenses/Huedra-Apache-2.0.txt" -Destination "$app/licenses"
 Copy-Item -LiteralPath "$root/docs/system-hdr.md" -Destination "$app/docs"
+Copy-Item -LiteralPath "$root/docs/system-tools.md" -Destination "$app/docs"
 Copy-Item -LiteralPath "$PSScriptRoot/install-components.ps1" -Destination "$app/scripts"
 @"
 RockyKit $version for Windows x64

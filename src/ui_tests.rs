@@ -160,6 +160,72 @@ fn workbench_layouts_and_search() {
     action("accent", "Lime");
     window.set_size(PhysicalSize::new(1180, 820));
     render("system");
+    #[cfg(windows)]
+    {
+        action("go", "sys-game");
+        assert_eq!(ui.get_system_tab(), "game");
+        let mut mode = serde_json::from_value(serde_json::json!({
+            "global": ["Win", "Alt+Tab"],
+            "profiles": [{
+                "exe": r"C:\Games\Example\game.exe",
+                "inherit": true,
+                "keys": ["Mouse4"]
+            }]
+        }))
+        .unwrap();
+        hdr::game_mode::refresh(&ui, &mode);
+        assert_eq!(ui.get_game_quick().row_count(), 6);
+        ui.set_game_input("Ctrl+Shift+F".into());
+        render("game-mode");
+        let profile = ui.get_game_profiles().row_data(0).unwrap();
+        hdr::game_mode::edit(&ui, &mut mode, "hdr-guard-select", &profile.id).unwrap();
+        assert!(ui.get_game_input().is_empty());
+        assert!(ui.get_game_quick().row_data(0).unwrap().inherited);
+        assert_eq!(ui.get_game_rules().row_count(), 3);
+        render("game-profile");
+        assert!(hdr::game_mode::edit(&ui, &mut mode, "hdr-guard-inherit", "").unwrap());
+        hdr::game_mode::refresh(&ui, &mode);
+        assert_eq!(ui.get_game_rules().row_count(), 1);
+        assert_eq!(ui.get_game_rules().row_data(0).unwrap().name, "Mouse4");
+        ui.set_game_input("Ctrl+Shift+F".into());
+        action("go", "sys-cleanup");
+        assert!(ui.get_game_input().is_empty());
+        assert_eq!(ui.get_system_tab(), "cleanup");
+        assert!(ui.get_cleanup_rows().row_count() > 0);
+        let drives = ui.get_cleanup_drives();
+        if drives.iter().any(|letter| letter == "C:") {
+            assert_eq!(
+                drives.row_data(ui.get_cleanup_drive() as usize).unwrap(),
+                "C:"
+            );
+        }
+        if let Some(letter) = drives.row_data(1) {
+            action("cleanup-drive", &letter);
+            assert_eq!(ui.get_cleanup_drive(), 1);
+            action("cleanup-drive", &drives.row_data(0).unwrap());
+            assert_eq!(ui.get_cleanup_drive(), 0);
+        }
+        action("cleanup-preset", "Full");
+        assert_eq!(
+            ui.get_cleanup_selected() as usize,
+            ui.get_cleanup_rows().row_count()
+        );
+        assert!(!ui.get_cleanup_ready());
+        render("cleanup");
+        action("cleanup-preset", "Reset");
+        assert_eq!(ui.get_cleanup_selected(), 0);
+        action("cleanup-toggle", "0");
+        assert_eq!(ui.get_cleanup_selected(), 1);
+        action("cleanup-preset", "Minimal");
+        window.set_size(PhysicalSize::new(740, 560));
+        render("cleanup-narrow");
+        action("back", "");
+        assert_eq!(ui.get_system_tab(), "game");
+        assert_eq!(ui.get_cleanup_rows().row_count(), 0);
+        hdr::game_mode::refresh(&ui, &mode);
+        render("game-narrow");
+        window.set_size(PhysicalSize::new(1180, 820));
+    }
     action("go", "pdf-pages");
     ui.set_export_files(slint::ModelRc::new(slint::VecModel::from(vec![
         slint::SharedString::from("Example.pdf"),
