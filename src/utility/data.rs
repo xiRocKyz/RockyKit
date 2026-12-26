@@ -70,13 +70,19 @@ const SKIP: u32 = FILE_ATTRIBUTE_REPARSE_POINT
     | FILE_ATTRIBUTE_RECALL_ON_OPEN
     | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
 #[derive(Default)]
-struct Tree {
-    files: BTreeMap<PathBuf, u64>,
+pub(super) struct Tree {
+    pub(super) files: BTreeMap<PathBuf, u64>,
     names: usize,
     entries: usize,
 }
 impl Tree {
-    fn read(&mut self, base: &Path, p: &Path, d: u32, cancel: &AtomicBool) -> Option<()> {
+    pub(super) fn read(
+        &mut self,
+        base: &Path,
+        p: &Path,
+        d: u32,
+        cancel: &AtomicBool,
+    ) -> Option<()> {
         if d > 32 || fs::symlink_metadata(p).ok()?.file_attributes() & SKIP != 0 {
             return None;
         }

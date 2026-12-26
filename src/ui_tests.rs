@@ -232,6 +232,20 @@ fn workbench_layouts_and_search() {
             ("util-color", "Screen Colour Picker"),
             ("util-ocr", "Text Extractor"),
             ("util-rules", "Automation"),
+            ("util-layouts", "Window Layouts"),
+            ("util-pin", "Always on Top"),
+            ("util-clipboard", "Clipboard Manager"),
+            ("util-preview", "Quick Preview"),
+            ("util-compare", "Folder Comparison"),
+            ("util-bulk", "Bulk Image Processing"),
+            ("util-hash", "File Checksum"),
+            ("util-compress", "Video Compressor"),
+            ("util-convert", "Video Converter"),
+            ("util-crop", "Video Cropper and Resizer"),
+            ("util-sync", "Subtitle Synchronization"),
+            ("util-tonemap", "HDR to SDR"),
+            ("util-animate", "Animated WebP and GIF Optimizer"),
+            ("util-denoise", "Audio Noise Reduction"),
         ] {
             action("util-select", title);
             assert_eq!(ui.get_util_id(), id);

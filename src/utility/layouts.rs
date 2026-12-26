@@ -156,7 +156,9 @@ pub(super) fn edit(a: &str, name: &str) -> Report {
                 prefs.rules.remove_windows(name);
             }
             if prefs.save(&path).is_err() {
-                return Report::message("Cannot save layout. Check available space in preferences.");
+                return Report::message(
+                    "Cannot save layout. Check available space in preferences.",
+                );
             }
             if prefs.rules.active() {
                 let _ = agent::apply(prefs.enabled);

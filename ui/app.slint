@@ -466,7 +466,39 @@ export component Workbench inherits Window {
                         KeyButton {text:"Save current";primary:true;activated=>{root.action("util-layout-save","");}}
                         KeyButton {text:"Remove by name";activated=>{root.action("util-layout-remove","");}}
                     }
-                    if root.util-id=="util-storage" || root.util-id=="util-duplicates": HorizontalLayout {
+                    if root.util-id=="util-compress" || root.util-id=="util-convert" || root.util-id=="util-crop" || root.util-id=="util-sync" || root.util-id=="util-tonemap" || root.util-id=="util-animate" || root.util-id=="util-denoise": VerticalLayout {
+                        spacing:10px;
+                        HorizontalLayout {spacing:8px;
+                            KeyButton {text:"Choose file…";enabled:!root.util-busy;activated=>{root.action("util-media-pick","");}}
+                            Label {text:root.util-path;overflow:elide;horizontal-stretch:1;}
+                        }
+                        if root.util-id=="util-sync": HorizontalLayout {spacing:6px;
+                            KeyButton {text:"−100 ms";activated=>{root.action("util-nudge","-");}}
+                            InputField {hint:"Offset (ms)";value<=>root.util-text;horizontal-stretch:1;accepted=>{root.action("util-sync-refresh","");}}
+                            KeyButton {text:"+100 ms";activated=>{root.action("util-nudge","+");}}
+                            Label {text:"Scale";}
+                            InputField {hint:"1";value<=>root.util-find;horizontal-stretch:1;accepted=>{root.action("util-sync-refresh","");}}
+                            KeyButton {text:"Preview";enabled:root.util-path!="";activated=>{root.action("util-sync-refresh","");}}
+                        }
+                        if root.util-id=="util-animate" || root.util-id=="util-crop": HorizontalLayout {spacing:8px;
+                            Label {text:root.util-id=="util-crop" ? "Crop (x, y, w, h)" : "Max width";}
+                            InputField {horizontal-stretch:1;hint:root.util-id=="util-crop" ? "0,0,1280,720" : "480";value<=>root.util-text;}
+                            Label {text:root.util-id=="util-crop" ? "Output width" : "FPS";}
+                            InputField {horizontal-stretch:1;value<=>root.util-find;}
+                        }
+                        HorizontalLayout {spacing:10px;
+                            if root.util-id=="util-denoise" || root.util-id=="util-compress": Label {text:root.util-id=="util-denoise" ? "Reduction (dB)" : "Target (MiB)";}
+                            if root.util-id=="util-denoise" || root.util-id=="util-compress": InputField {horizontal-stretch:1;value<=>root.util-text;}
+                            encoding := ComboBox {horizontal-stretch:1;
+                                model:root.util-id=="util-convert" ? ["H.264 · MP4","HEVC · MKV","VP9 · WebM","NVIDIA · MP4","Intel · MP4","AMD · MP4"] :
+                                    root.util-id=="util-animate" ? ["WebP","GIF"] : root.util-id=="util-denoise" ? ["WAV","FLAC"] :
+                                    root.util-id=="util-tonemap" ? ["Hable","Reinhard","Mobius"] : root.util-id=="util-sync" ? ["SRT","WebVTT"] : ["MP4"];
+                                enabled:self.model.length>1 && !root.util-busy;
+                            }
+                            KeyButton {text:"Export…";primary:true;enabled:!root.util-busy && root.util-path!="";activated=>{root.action("util-media-run",encoding.current-value);}}
+                        }
+                    }
+                    if root.util-id=="util-storage" || root.util-id=="util-duplicates" || root.util-id=="util-similar": HorizontalLayout {
                         spacing:8px;
                         KeyButton {text:"Choose folder…";enabled:!root.util-busy;activated=>{root.action("util-folder","");}}
                         Label {text:root.util-path=="" ? "Choose a drive or folder" : root.util-path;overflow:elide;horizontal-stretch:1;}

@@ -219,3 +219,7 @@ Folder Comparison checks file contents by relative path. File Checksum streams S
 ### Desktop utilities
 
 Clipboard Manager keeps up to 20 text entries in memory with pinning and plain-text copy. Always on Top uses Ctrl+Alt+T. Quick Preview opens images, text or a binary sample by file picker or Ctrl+Alt+Space in Explorer. Listeners are opt-in for the Workbench session. Window Layouts stores up to eight named arrangements by process name and window class. Automation can temporarily place the focused window.
+
+### Offline media utilities
+
+Video Compressor estimates a target size. Video Converter offers software codecs and explicit hardware encoders. Video Cropper and Resizer, HDR to SDR, Animated WebP and GIF Optimizer and Audio Noise Reduction share a cancellable FFmpeg worker. Subtitle Synchronization previews up to 200 cues with scale and offset, then exports all cues. Media Duplicate Detection samples up to 1,000 items and reports possible matches for manual review. Images and subtitle timing use native code.

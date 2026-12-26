@@ -6,7 +6,9 @@ pub(crate) mod desktop;
 mod files;
 mod info;
 pub(crate) mod layouts;
+mod media;
 pub(crate) mod screens;
+mod similar;
 mod storage;
 pub(crate) mod timing;
 mod vision;
@@ -81,6 +83,8 @@ impl Report {
 
 #[derive(Default)]
 pub struct Session {
+    source: Option<PathBuf>,
+    cues: Vec<media::Cue>,
     watermark: Option<PathBuf>,
     batch: files::Batch,
     preview: Option<screens::Restore>,
@@ -154,6 +158,15 @@ impl Session {
         ui.set_util_choices(ModelRc::new(VecModel::from(choices)));
         ui.set_util_index(index as i32);
         ui.set_util_id(id.into());
+        let defaults = match id {
+            "util-animate" => ("480", "15"),
+            "util-denoise" => ("12", ""),
+            "util-compress" => ("25", ""),
+            "util-sync" => ("0", "1"),
+            _ => ("", ""),
+        };
+        ui.set_util_text(defaults.0.into());
+        ui.set_util_find(defaults.1.into());
         if id == "util-bulk" {
             ui.set_util_text("1920".into());
             ui.set_util_find("85".into());
@@ -162,6 +175,14 @@ impl Session {
             ui.set_util_text("{n} - {name}".into())
         }
         ui.set_util_hint(match id {
+            "util-similar"=>"Compare images, video or audio samples locally. Review likely matches in Explorer. Nothing is deleted.",
+            "util-compress"=>"Estimate a video bitrate from the duration and target size. MP4 output size varies with the content.",
+            "util-convert"=>"Choose a format and encoder. Hardware choices require a compatible GPU and driver.",
+            "util-crop"=>"Crop in pixels from the upper left, then resize proportionally. Leave either field blank to skip it. Use even dimensions.",
+            "util-sync"=>"Preview cue times before and after adjustments. Negative values move subtitles earlier. Scale applies before the offset.",
+            "util-tonemap"=>"Map tagged HDR video to standard BT.709 MP4. Choose a tone curve for the highlights.",
+            "util-animate"=>"Reduce frame rate and width for looping WebP or GIF output. Processes the first two minutes.",
+            "util-denoise"=>"Reduce steady noise on the first audio track. Higher settings can affect speech.",
             "util-clipboard"=>"Optional text history for this session. Copy plain, then paste with Ctrl+V. Turning history off clears pinned items too.",
             "util-pin"=>"Press Ctrl+Alt+T to pin or unpin the active window. Turning this off releases your pins.",
             "util-preview"=>"Choose a file or enable Ctrl+Alt+Space for one selected file in Explorer. Shows a still image or up to 32 KiB of text.",
@@ -314,6 +335,9 @@ impl Session {
             "util-layout-save" | "util-layout-remove" => {
                 layouts::edit(action, &ui.get_util_text()).show(ui)
             }
+            "util-media-pick" | "util-media-run" | "util-nudge" | "util-sync-refresh" => {
+                self.media(ui, action, value)
+            }
             "util-hash" => {
                 if let Some(path) = rfd::FileDialog::new().pick_file() {
                     let expected = ui.get_util_text().to_string();
@@ -448,7 +472,11 @@ impl Session {
                     return;
                 };
                 self.worker(ui, move |stop| {
-                    storage::scan(&path, id == "util-duplicates", stop)
+                    if id == "util-similar" {
+                        similar::scan(&path, stop)
+                    } else {
+                        storage::scan(&path, id == "util-duplicates", stop)
+                    }
                 })
             }
             "util-row" => {

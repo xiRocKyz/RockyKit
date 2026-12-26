@@ -64,7 +64,7 @@ impl Timing {
         })
     }
 
-    fn apply(self, time: u64) -> u64 {
+    pub(crate) fn apply(self, time: u64) -> u64 {
         let (numerator, denominator) = self.scale;
         let scaled = (u128::from(time) * u128::from(numerator) + u128::from(denominator / 2))
             / u128::from(denominator);
@@ -72,7 +72,7 @@ impl Timing {
     }
 }
 
-fn decode(bytes: &[u8]) -> Result<String, String> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<String, String> {
     if let Some(data) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
         return String::from_utf8(data.to_vec()).map_err(|_| "Invalid UTF-8 subtitle file.".into());
     }
@@ -97,7 +97,7 @@ fn decode(bytes: &[u8]) -> Result<String, String> {
         .map_err(|_| "Save the subtitles as UTF-8 or UTF-16 with a BOM.".into())
 }
 
-fn parse_timestamp(value: &str) -> Option<u64> {
+pub(crate) fn parse_timestamp(value: &str) -> Option<u64> {
     let (clock, fraction) = value.split_once(['.', ','])?;
     if fraction.len() != 3 || !fraction.bytes().all(|c| c.is_ascii_digit()) {
         return None;
@@ -125,7 +125,7 @@ fn parse_timestamp(value: &str) -> Option<u64> {
     (time < MAX_TIMESTAMP).then_some(time)
 }
 
-fn timestamp(ms: u64, vtt: bool) -> String {
+pub(crate) fn timestamp(ms: u64, vtt: bool) -> String {
     let separator = if vtt { '.' } else { ',' };
     format!(
         "{:02}:{:02}:{:02}{separator}{:03}",

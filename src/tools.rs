@@ -8,6 +8,46 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-similar",
+        "Media Duplicate Detection",
+        "photos video audio perceptual similar copies fingerprint",
+    ),
+    (
+        "util-compress",
+        "Video Compressor",
+        "target size bitrate reduce megabytes mp4",
+    ),
+    (
+        "util-convert",
+        "Video Converter",
+        "gpu hardware acceleration nvenc qsv amf h264 h265 vp9 webm mkv mp4",
+    ),
+    (
+        "util-crop",
+        "Video Cropper and Resizer",
+        "trim scale resolution rectangle aspect ratio",
+    ),
+    (
+        "util-sync",
+        "Subtitle Synchronization",
+        "timing delay offset drift captions srt vtt",
+    ),
+    (
+        "util-tonemap",
+        "HDR to SDR",
+        "tone mapping convert pq hlg bt709 hable",
+    ),
+    (
+        "util-animate",
+        "Animated WebP and GIF Optimizer",
+        "resize palette frames per second animation gif compression",
+    ),
+    (
+        "util-denoise",
+        "Audio Noise Reduction",
+        "background hiss remove audio voice speech cleanup",
+    ),
+    (
         "util-clipboard",
         "Clipboard Manager",
         "history copy pin paste plain text",

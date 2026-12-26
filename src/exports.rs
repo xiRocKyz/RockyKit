@@ -14,7 +14,7 @@ use std::{
 };
 
 pub const MAX_INPUTS: usize = 64;
-const MEDIA_FORMATS: &str = "mov,matroska,webm,avi,wav,mp3,flac,ogg,aac";
+pub(crate) const MEDIA_FORMATS: &str = "mov,matroska,webm,avi,wav,mp3,flac,ogg,aac";
 const MAX_MEDIA_REPORT_BYTES: u64 = 256 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -390,7 +390,7 @@ fn numeric_option(s: &str, min: f64, max: f64, label: &str) -> Result<String, St
     }
     Ok(n.to_string())
 }
-fn engine(name: &str, location: &str, executable: &str) -> Result<PathBuf, String> {
+pub(crate) fn engine(name: &str, location: &str, executable: &str) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let file = exe
         .parent()
@@ -1007,7 +1007,12 @@ fn audio_duration(
     Ok(duration)
 }
 
-fn probe_command(ffmpeg: &Path, input: &Path, streams: Option<&str>, entries: &str) -> Command {
+pub(crate) fn probe_command(
+    ffmpeg: &Path,
+    input: &Path,
+    streams: Option<&str>,
+    entries: &str,
+) -> Command {
     let mut command =
         Command::new(ffmpeg.with_file_name(format!("ffprobe{}", std::env::consts::EXE_SUFFIX)));
     command.args([
