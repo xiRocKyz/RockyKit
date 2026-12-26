@@ -86,7 +86,7 @@ impl GameTiming {
     pub const MAX_SECONDS: u16 = 120;
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InstalledGame {
     pub name: String,
     pub directory: String,

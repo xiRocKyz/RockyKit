@@ -383,10 +383,14 @@ impl Hook {
     }
 
     fn with_callback(event: u32, pid: u32, callback: WINEVENTPROC) -> Option<Self> {
+        Self::range(event, event, pid, callback)
+    }
+
+    fn range(first: u32, last: u32, pid: u32, callback: WINEVENTPROC) -> Option<Self> {
         let hook = unsafe {
             SetWinEventHook(
-                event,
-                event,
+                first,
+                last,
                 null_mut(),
                 callback,
                 pid,
@@ -499,10 +503,33 @@ pub(crate) fn executable(process: HANDLE) -> Option<String> {
     })
 }
 
-fn title(hwnd: HWND) -> String {
-    let mut buffer = [0u16; 2048];
+fn read_title(hwnd: HWND, buffer: &mut [u16]) -> &[u16] {
     let len = unsafe { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
-    String::from_utf16_lossy(&buffer[..len.max(0) as usize])
+    &buffer[..len.max(0) as usize]
+}
+
+fn title(hwnd: HWND) -> String {
+    String::from_utf16_lossy(read_title(hwnd, &mut [0; 2048]))
+}
+
+// Check the fixed marker in place. Only unmarked titles need full UTF-16 conversion.
+fn player_title(hwnd: HWND, labels: bool) -> (Option<bool>, Option<String>) {
+    let mut buffer = [0u16; 2048];
+    let units = read_title(hwnd, &mut buffer);
+    let marker = marker_from_units(units);
+    (
+        marker,
+        (labels && marker.is_none()).then(|| String::from_utf16_lossy(units)),
+    )
+}
+
+fn marker_from_units(units: &[u16]) -> Option<bool> {
+    let mut prefix = [0u8; "[RockyKit HDR] ".len()];
+    let head = units.get(..prefix.len())?;
+    for (byte, &unit) in prefix.iter_mut().zip(head) {
+        *byte = unit.try_into().ok()?;
+    }
+    super::mpv_marker(std::str::from_utf8(&prefix).ok()?)
 }
 
 fn direct_signal(hwnd: HWND) -> Option<bool> {
@@ -560,9 +587,9 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
         ..Default::default()
     };
     if playback.transfer.is_none() && matches!(player, Player::Mpv | Player::Stremio) {
-        let title = title(hwnd);
-        playback.transfer = super::mpv_marker(&title);
-        if playback.transfer.is_none() && labels {
+        let (marker, title) = player_title(hwnd, labels);
+        playback.transfer = marker;
+        if let Some(title) = title {
             playback.label = super::media_label_range(&title);
             playback.source = super::media::source(&title);
         }
@@ -602,10 +629,10 @@ fn format_signal(hwnd: HWND, player: Player, labels: bool) -> Playback {
                 if state.player == Player::Nuvio && !nuvio_video {
                     return i32::from(state.remaining != 0);
                 }
-                let label = title(hwnd);
-                if let Some(signal) = super::mpv_marker(&label) {
+                let (marker, label) = player_title(hwnd, state.signal.is_none() && state.labels);
+                if let Some(signal) = marker {
                     state.signal = Some(signal || state.signal == Some(true));
-                } else if state.signal.is_none() && state.labels {
+                } else if let Some(label) = label {
                     state.visible_players += 1;
                     state.source = super::media::source(&label);
                     let range = super::media_label_range(&label);
@@ -706,7 +733,7 @@ impl LocalProbe {
 struct ProcessWatch {
     handle: OwnedHandle,
     wait: HANDLE,
-    hooks: Vec<Hook>,
+    hooks: [Option<Hook>; 3],
     pid: u32,
     path: String,
     player: Option<Player>,
@@ -722,27 +749,35 @@ struct ProcessWatch {
 
 impl ProcessWatch {
     fn configure_hooks(&mut self) {
-        let events = [
-            EVENT_OBJECT_LOCATIONCHANGE,
-            EVENT_OBJECT_DESTROY,
-            EVENT_SYSTEM_MINIMIZEEND,
-        ];
-        self.hooks = events
-            .into_iter()
-            .chain(
-                self.player
-                    .is_some()
-                    .then_some([
-                        EVENT_OBJECT_NAMECHANGE,
-                        EVENT_OBJECT_SHOW,
-                        EVENT_OBJECT_HIDE,
-                        EVENT_SYSTEM_MINIMIZESTART,
-                    ])
-                    .into_iter()
-                    .flatten(),
-            )
-            .filter_map(|event| Hook::install(event, self.pid))
-            .collect();
+        // The player event IDs are contiguous within each of these three ranges.
+        let player = self.player.is_some();
+        self.hooks = [
+            (
+                EVENT_OBJECT_LOCATIONCHANGE,
+                if player {
+                    EVENT_OBJECT_NAMECHANGE
+                } else {
+                    EVENT_OBJECT_LOCATIONCHANGE
+                },
+            ),
+            (
+                EVENT_OBJECT_DESTROY,
+                if player {
+                    EVENT_OBJECT_HIDE
+                } else {
+                    EVENT_OBJECT_DESTROY
+                },
+            ),
+            (
+                if player {
+                    EVENT_SYSTEM_MINIMIZESTART
+                } else {
+                    EVENT_SYSTEM_MINIMIZEEND
+                },
+                EVENT_SYSTEM_MINIMIZEEND,
+            ),
+        ]
+        .map(|(start, end)| Hook::range(start, end, self.pid, Some(on_event)));
     }
 }
 
@@ -935,6 +970,10 @@ impl Agent {
             return;
         };
         self.game_library_scan = None;
+        // Settings changes already re-evaluate every watch in configure().
+        if self.automatic_games == games {
+            return;
+        }
         self.automatic_games = games;
         for watch in &mut self.watches {
             watch.automatic_game =
@@ -1208,7 +1247,7 @@ impl Agent {
         let mut watch = ProcessWatch {
             handle,
             wait,
-            hooks: Vec::new(),
+            hooks: [None, None, None],
             pid,
             path,
             player,
@@ -2294,7 +2333,6 @@ pub fn run(path: &Path) -> io::Result<()> {
     while unsafe { GetMessageW(&mut message, null_mut(), 0, 0) } > 0 {
         match message.message {
             REFRESH => {
-                EVENT_PENDING.set(false);
                 let force = message.wParam != 0;
                 if message.wParam == 2 {
                     agent.ownership.retry_refusals();
@@ -2303,10 +2341,13 @@ pub fn run(path: &Path) -> io::Result<()> {
                     agent.tray_active = tray_icon(hwnd, agent.status, NIM_ADD);
                 }
                 agent.schedule(force);
+                // The pending timer reads the latest state for the entire burst.
+                EVENT_PENDING.set(agent.timer);
             }
             WM_TIMER if message.wParam == DEBOUNCE => {
                 unsafe { KillTimer(hwnd, DEBOUNCE) };
                 agent.timer = false;
+                EVENT_PENDING.set(false);
                 let force = std::mem::take(&mut agent.force);
                 agent.refresh(force);
             }
@@ -2444,6 +2485,23 @@ mod tests {
 
     mod nuvio;
     mod players;
+
+    #[test]
+    fn window_markers_match_without_converting_media_titles() {
+        for title in [
+            "[RockyKit HDR] 🎬",
+            "[RockyKit SDR] 映画",
+            "[RockyKit HDR]",
+            "[RockyKit ňDR] ",
+            "",
+            "HDR10",
+        ] {
+            assert_eq!(
+                marker_from_units(&title.encode_utf16().collect::<Vec<_>>()),
+                super::super::mpv_marker(title)
+            );
+        }
+    }
 
     #[test]
     fn diagnostic_reasons_are_static_and_composable() {

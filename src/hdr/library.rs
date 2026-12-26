@@ -21,6 +21,7 @@ pub(super) fn input_games() -> Vec<InstalledGame> {
 
 const STEAM_HDR_IDS: &[u32] = include!("steam_hdr_ids.in");
 
+#[derive(PartialEq, Eq)]
 pub struct SteamGame {
     pub app_id: u32,
     pub game: InstalledGame,
