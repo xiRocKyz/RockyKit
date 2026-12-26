@@ -29,6 +29,8 @@ mod tools;
 mod ui_tests;
 #[cfg(windows)]
 mod updates;
+#[cfg(windows)]
+mod utility;
 use slint::{
     ComponentHandle,
     winit_030::{
@@ -183,7 +185,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 s.appearance(&ui);
             }
             WindowEvent::Focused(true)
-                if ui.get_page() == "system" && ui.get_system_tab() != "cleanup" =>
+                if ui.get_page() == "system"
+                    && matches!(ui.get_system_tab().as_str(), "hdr" | "game") =>
             {
                 hdr::ui::refresh(&ui)
             }

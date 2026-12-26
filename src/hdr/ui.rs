@@ -687,7 +687,7 @@ fn refresh_soon(ui: &Workbench) {
     let weak = ui.as_weak();
     slint::Timer::single_shot(Duration::from_millis(550), move || {
         if let Some(ui) = weak.upgrade() {
-            if ui.get_page() == "system" && ui.get_system_tab() != "cleanup" {
+            if ui.get_page() == "system" && matches!(ui.get_system_tab().as_str(), "hdr" | "game") {
                 refresh(&ui);
             } else {
                 #[cfg(windows)]

@@ -61,3 +61,7 @@ The local build after 0.3.2 reuses automatic game matches until a preference or 
 The local build keeps the 0.3.2 version. Publication is on hold. System pages are searchable actions in `src/tools.rs`. The Workbench tool count stays at 89. See [System features](system-tools.md) for the three-tab navigation, input profiles, cleanup limits and tray lifecycle.
 
 Game Mode uses the existing foreground event loop and optional v1 settings. One store lookup runs when global blocking becomes active. The guard releases its hooks when focus moves away. Cleanup scans on a short-lived worker, stores a bounded selection only in memory and discards it on navigation. Use the disposable fixture tests for deletion checks. Real Recycle Bin contents are outside the test fixtures.
+
+### Storage Analyzer and Duplicate Finder
+
+Open System → Utilities or use Ctrl+K. Folder scans run on demand, skip links and offline entries and stop on navigation. Storage shows logical totals, file types and up to 60 large files and folders each. Duplicate Finder compares nonempty sizes before streaming SHA-256, excludes hard-linked candidates and displays up to 500 matches. Show opens Explorer for review. The scanner has no delete operation.

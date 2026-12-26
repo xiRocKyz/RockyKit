@@ -25,6 +25,8 @@ pub struct Draft {
 }
 pub struct State {
     #[cfg(windows)]
+    utility: crate::utility::Session,
+    #[cfg(windows)]
     cleanup: crate::cleanup::Session,
     pub prefs: Settings,
     path: Option<PathBuf>,
@@ -50,6 +52,8 @@ impl State {
         Self {
             #[cfg(windows)]
             cleanup: Default::default(),
+            #[cfg(windows)]
+            utility: Default::default(),
             prefs: path.as_deref().map(Settings::load).unwrap_or_default(),
             path,
             history: vec!["home".into()],
@@ -251,11 +255,18 @@ impl State {
         let (page, tab) = match self.page() {
             "sys-cleanup" => ("system", "cleanup"),
             "sys-game" => ("system", "game"),
+            key if key.starts_with("util-") => ("system", "utilities"),
             other => (other, "hdr"),
         };
         let page = page.to_owned();
-        if ui.get_page() == "system" && (page != "system" || ui.get_system_tab() != tab) {
+        if ui.get_page() == "system"
+            && (page != "system"
+                || ui.get_system_tab() != tab
+                || ui.get_system_tab() == "utilities")
+        {
             crate::hdr::ui::leave(ui);
+            #[cfg(windows)]
+            self.utility.leave(ui);
             #[cfg(windows)]
             self.cleanup.leave(ui);
         }
@@ -269,7 +280,13 @@ impl State {
         ui.set_invalid(false);
         ui.set_can_back(self.at > 0);
         ui.set_can_forward(self.at + 1 < self.history.len());
-        if page == "system" && tab == "cleanup" {
+        if page == "system" && tab == "utilities" {
+            #[cfg(windows)]
+            {
+                let id = self.page().to_string();
+                self.utility.open(ui, &id);
+            }
+        } else if page == "system" && tab == "cleanup" {
             #[cfg(windows)]
             self.cleanup.open(ui);
             #[cfg(not(windows))]
@@ -490,6 +507,19 @@ impl State {
     }
     pub fn action(&mut self, ui: &Workbench, action: &str, value: &str) {
         match action {
+            #[cfg(windows)]
+            "util-select" => {
+                if let Some(entry) = tools::SYSTEM_ACTIONS
+                    .iter()
+                    .find(|entry| entry.0.starts_with("util-") && entry.1 == value)
+                {
+                    self.go(ui, entry.0)
+                }
+            }
+            #[cfg(windows)]
+            a if a.starts_with("util-") && self.page().starts_with("util-") => {
+                self.utility.action(ui, a, value)
+            }
             #[cfg(windows)]
             a if a.starts_with("cleanup-") && self.page() == "sys-cleanup" => {
                 self.cleanup.action(ui, a, value)

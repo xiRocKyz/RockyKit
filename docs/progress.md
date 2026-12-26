@@ -187,3 +187,7 @@ Added independent Auto HDR, Game Mode and Cleanup tabs and made them searchable 
 All 85 Windows tests passed, including the optional desktop checks. The fixture suite verifies native hook registration and removal, exact modifiers, profile inheritance, cleanup presets, file identity, locked files, hard links and automatic tray exit. Render checks cover 1180 × 820 and 740 × 560. Input filtering inside individual games and emptying a live Recycle Bin remain untested.
 
 The existing publication remains unchanged. This work is local pending a release request.
+
+### Storage Analyzer and Duplicate Finder
+
+Open System → Utilities or use Ctrl+K. Folder scans run on demand, skip links and offline entries and stop on navigation. Storage shows logical totals, file types and up to 60 large files and folders each. Duplicate Finder compares nonempty sizes before streaming SHA-256, excludes hard-linked candidates and displays up to 500 matches. Show opens Explorer for review. The scanner has no delete operation.

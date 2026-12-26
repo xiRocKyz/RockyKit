@@ -258,3 +258,7 @@ The Workbench already has command search, pinned tools and recent tool IDs. [Jel
 | encode | Encode text (base64, url) | [Source](https://github.com/1612elphi/delphitools-cli/blob/3d77947a666df8576ee5a2a7ef0584066e5f8470/src/calc/encode.rs) · base64, sha2, urlencoding | UTF-8 Base64 and URL encoding |
 | decode | Decode text (base64, url) | [Source](https://github.com/1612elphi/delphitools-cli/blob/3d77947a666df8576ee5a2a7ef0584066e5f8470/src/calc/encode.rs) · base64, sha2, urlencoding | UTF-8 Base64 and URL encoding |
 | hash | Generate a hash of input text | [Source](https://github.com/1612elphi/delphitools-cli/blob/3d77947a666df8576ee5a2a7ef0584066e5f8470/src/calc/encode.rs) · base64, sha2, urlencoding | SHA-256 and SHA-512 text digests |
+
+### Storage Analyzer and Duplicate Finder
+
+Open System → Utilities or use Ctrl+K. Folder scans run on demand, skip links and offline entries and stop on navigation. Storage shows logical totals, file types and up to 60 large files and folders each. Duplicate Finder compares nonempty sizes before streaming SHA-256, excludes hard-linked candidates and displays up to 500 matches. Show opens Explorer for review. The scanner has no delete operation.

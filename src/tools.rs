@@ -8,6 +8,16 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-storage",
+        "Storage Analyzer",
+        "system disk usage analyse space largest files folders categories",
+    ),
+    (
+        "util-duplicates",
+        "Duplicate Finder",
+        "system duplicate files matching copies size sha256",
+    ),
+    (
         "system",
         "System · Auto HDR",
         "automatic hdr switching displays playback video steam",
