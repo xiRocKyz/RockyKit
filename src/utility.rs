@@ -1,6 +1,7 @@
 mod applications;
 pub(crate) mod audio;
 pub(crate) mod automation;
+mod data;
 mod files;
 mod info;
 pub(crate) mod screens;
@@ -78,6 +79,7 @@ impl Report {
 
 #[derive(Default)]
 pub struct Session {
+    watermark: Option<PathBuf>,
     batch: files::Batch,
     preview: Option<screens::Restore>,
     timer: slint::Timer,
@@ -150,10 +152,17 @@ impl Session {
         ui.set_util_choices(ModelRc::new(VecModel::from(choices)));
         ui.set_util_index(index as i32);
         ui.set_util_id(id.into());
+        if id == "util-bulk" {
+            ui.set_util_text("1920".into());
+            ui.set_util_find("85".into());
+        }
         if id == "util-rename" {
             ui.set_util_text("{n} - {name}".into())
         }
         ui.set_util_hint(match id {
+            "util-hash"=>"Calculate a checksum or compare it with the expected hexadecimal digest.",
+            "util-compare"=>"Compare relative paths and sizes, then hash equal-sized files. Links and offline placeholders are skipped.",
+            "util-bulk"=>"Export up to 250 images, one at a time. Optional image watermark in the lower right. Existing files stay intact.",
             "util-startup"=>"Review sign-in entries. Disable or restore your own entries here. Windows manages machine-wide and packaged apps.",
             "util-info"=>"Read hardware and storage information from Windows. Temperature and battery details depend on the sensors available.",
             "util-apps"=>"Review installed desktop applications and possible leftover folders. Use Windows Apps for packaged software.",
@@ -234,6 +243,74 @@ impl Session {
             return;
         }
         match action {
+            "util-hash" => {
+                if let Some(path) = rfd::FileDialog::new().pick_file() {
+                    let expected = ui.get_util_text().to_string();
+                    let long = value == "SHA-512";
+                    self.worker(ui, move |stop| data::checksum(&path, &expected, long, stop));
+                }
+            }
+            "util-compare" => {
+                let Some(left) = rfd::FileDialog::new()
+                    .set_title("Choose the left folder")
+                    .pick_folder()
+                else {
+                    return;
+                };
+                let Some(right) = rfd::FileDialog::new()
+                    .set_title("Choose the right folder")
+                    .pick_folder()
+                else {
+                    return;
+                };
+                ui.set_util_path(format!("{} ↔ {}", left.display(), right.display()).into());
+                self.worker(ui, move |stop| data::compare(&left, &right, stop));
+            }
+            "util-mark" => {
+                if self.watermark.is_some() {
+                    self.watermark = None
+                } else {
+                    self.watermark = crate::exports::FileKind::Image.pick_file()
+                }
+                ui.set_util_path(
+                    self.watermark
+                        .as_ref()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                        .into(),
+                );
+            }
+            "util-bulk" => {
+                let edge = ui.get_util_text().trim().parse().unwrap_or(u32::MAX);
+                let quality = ui.get_util_find().trim().parse().unwrap_or(0);
+                if edge > 8192 || !(1..=100).contains(&quality) {
+                    ui.set_util_status(
+                        "Use 0–8192 for the maximum edge and 1–100 for quality.".into(),
+                    );
+                    return;
+                }
+                let Some(files) = rfd::FileDialog::new()
+                    .add_filter("Images", crate::exports::FileKind::Image.extensions())
+                    .pick_files()
+                else {
+                    return;
+                };
+                let Some(destination) = rfd::FileDialog::new()
+                    .set_title("Save new images in")
+                    .pick_folder()
+                else {
+                    return;
+                };
+                let job = data::Batch {
+                    files,
+                    destination,
+                    logo: self.watermark.clone(),
+                    edge,
+                    quality,
+                    format: value.to_lowercase(),
+                };
+                self.worker(ui, move |stop| job.run(stop));
+            }
             "util-rule-add" => automation::edit(ui, "add", value),
             "util-windows" => applications::windows(id == "util-startup"),
             "util-rule-toggle" => automation::edit(ui, "toggle", ""),

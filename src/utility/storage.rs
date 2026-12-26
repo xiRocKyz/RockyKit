@@ -136,7 +136,12 @@ pub(super) fn bytes(n: u64) -> String {
     format!("{n} B")
 }
 
-fn digest(path: &Path, size: u64, buf: &mut [u8], stop: &AtomicBool) -> Option<[u8; 32]> {
+pub(super) fn digest(
+    path: &Path,
+    size: u64,
+    buf: &mut [u8],
+    stop: &AtomicBool,
+) -> Option<[u8; 32]> {
     let mut f = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)

@@ -83,3 +83,7 @@ The local verification suite now has 95 tests. Set ROCKYKIT_UI_SAMPLES to a writ
 ### Windows management
 
 System Information queries WMI on demand. Startup Manager can move user Run entries into a reversible disabled registry key and open Windows startup settings. Uninstaller lists desktop registration records, reviews possible remaining folders and confirms the selected uninstall command. No folder cleanup is automatic.
+
+### File and image utilities
+
+Folder Comparison checks file contents by relative path. File Checksum streams SHA-256 or SHA-512 and verifies expected digests. Bulk Image Processing resizes and converts up to 250 images sequentially, with an optional watermark. Existing destinations are preserved.

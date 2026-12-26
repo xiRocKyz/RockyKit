@@ -8,6 +8,21 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-hash",
+        "File Checksum",
+        "file sha256 sha512 digest verify integrity",
+    ),
+    (
+        "util-compare",
+        "Folder Comparison",
+        "files directories diff compare identical",
+    ),
+    (
+        "util-bulk",
+        "Bulk Image Processing",
+        "images batch resize compress watermark convert jpg png webp",
+    ),
+    (
         "util-startup",
         "Startup Manager",
         "system windows startup apps login disable restore sign in",
