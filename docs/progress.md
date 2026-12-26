@@ -207,3 +207,7 @@ Screen Colour Picker and Text Extractor share an on-demand primary display captu
 ### Windows verification
 
 All 95 release-mode tests passed on Windows including optional fixtures, temporary batch rename cases, native audio and display enumeration, and Windows OCR on a generated Cleanup preview. The tray now offers direct audio routing and the HDR status reports signal categories without file names. Game profiles can request Windows Focus, check two optional XInput chords, and ask a selected background app to close and optionally reopen. No system shutdown, background app closure, hardware switching or controller presses were exercised on the user's desktop.
+
+### Windows management
+
+System Information queries WMI on demand. Startup Manager can move user Run entries into a reversible disabled registry key and open Windows startup settings. Uninstaller lists desktop registration records, reviews possible remaining folders and confirms the selected uninstall command. No folder cleanup is automatic.

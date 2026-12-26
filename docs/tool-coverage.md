@@ -276,3 +276,7 @@ Keep Awake and Scheduled Actions use one-shot Workbench timers. A scheduled laun
 ### Screen tools and automation
 
 Screen Colour Picker and Text Extractor share an on-demand primary display capture. The Workbench minimizes before capture and releases its preview on navigation. Automation uses the tray foreground hook. Up to 32 executable rules can keep the screen awake, pin windows or apply temporary input, power, audio and display choices. Game rules take priority over matching actions. The Automation switch is in tray Preferences.
+
+### Windows management
+
+System Information queries WMI on demand. Startup Manager can move user Run entries into a reversible disabled registry key and open Windows startup settings. Uninstaller lists desktop registration records, reviews possible remaining folders and confirms the selected uninstall command. No folder cleanup is automatic.

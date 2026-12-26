@@ -1,6 +1,8 @@
+mod applications;
 pub(crate) mod audio;
 pub(crate) mod automation;
 mod files;
+mod info;
 pub(crate) mod screens;
 mod storage;
 pub(crate) mod timing;
@@ -132,16 +134,16 @@ impl Session {
         ui.set_util_status("".into());
     }
     pub fn open(&mut self, ui: &Workbench, id: &str) {
-        let choices = SYSTEM_ACTIONS
+        let mut choices = SYSTEM_ACTIONS
             .iter()
             .filter(|a| a.0.starts_with("util-"))
             .map(|a| SharedString::from(a.1))
             .collect::<Vec<_>>();
-        let Some(index) = SYSTEM_ACTIONS
-            .iter()
-            .filter(|a| a.0.starts_with("util-"))
-            .position(|a| a.0 == id)
-        else {
+        choices.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        let Some(entry) = SYSTEM_ACTIONS.iter().find(|a| a.0 == id) else {
+            return;
+        };
+        let Some(index) = choices.iter().position(|s| s == entry.1) else {
             return;
         };
         ui.set_util_choice(choices[index].clone());
@@ -152,6 +154,9 @@ impl Session {
             ui.set_util_text("{n} - {name}".into())
         }
         ui.set_util_hint(match id {
+            "util-startup"=>"Review sign-in entries. Disable or restore your own entries here. Windows manages machine-wide and packaged apps.",
+            "util-info"=>"Read hardware and storage information from Windows. Temperature and battery details depend on the sensors available.",
+            "util-apps"=>"Review installed desktop applications and possible leftover folders. Use Windows Apps for packaged software.",
             "util-rules"=>"Choose an action and an executable. It applies while that app has focus and restores when focus leaves. Turn on Automation to run your rules.",
             "util-ocr"=>"Capture the primary screen, then drag over text in the preview. Windows OCR runs locally.",
             "util-color"=>"Capture the primary screen, then click a pixel in the preview for its RGB and hex values.",
@@ -166,6 +171,12 @@ impl Session {
         }.into());
         match id {
             "util-rules" => automation::edit(ui, "open", ""),
+            "util-info" => self.worker(ui, info::report),
+            "util-startup" | "util-apps" => {
+                let startup = id == "util-startup";
+                let filter = ui.get_util_text().to_string();
+                self.worker(ui, move |stop| applications::list(startup, &filter, stop));
+            }
             "util-audio" => audio::list().show(ui),
             "util-display" => screens::list().show(ui),
             _ => {}
@@ -224,6 +235,7 @@ impl Session {
         }
         match action {
             "util-rule-add" => automation::edit(ui, "add", value),
+            "util-windows" => applications::windows(id == "util-startup"),
             "util-rule-toggle" => automation::edit(ui, "toggle", ""),
             "util-capture" => {
                 ui.set_util_image(Default::default());
@@ -299,7 +311,19 @@ impl Session {
                 else {
                     return;
                 };
-                if id == "util-rules" {
+                if id == "util-startup" {
+                    if applications::switch(&row.key, &row.button) {
+                        self.open(ui, &id)
+                    } else if row.button != "Windows" {
+                        ui.set_util_status(
+                            "Entry unchanged. Check permissions or an existing name.".into(),
+                        )
+                    }
+                } else if id == "util-apps" && row.button == "Review" {
+                    applications::review(&row.key).show(ui)
+                } else if id == "util-apps" && row.button == "Uninstall…" {
+                    ui.set_util_status(applications::uninstall(&row.key).into())
+                } else if id == "util-rules" {
                     automation::edit(ui, "remove", value)
                 } else if id == "util-audio" {
                     audio::select(&row.key).show(ui)

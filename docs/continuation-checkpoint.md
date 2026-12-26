@@ -79,3 +79,7 @@ Keep Awake and Scheduled Actions use one-shot Workbench timers. A scheduled laun
 Screen Colour Picker and Text Extractor share an on-demand primary display capture. The Workbench minimizes before capture and releases its preview on navigation. Automation uses the tray foreground hook. Up to 32 executable rules can keep the screen awake, pin windows or apply temporary input, power, audio and display choices. Game rules take priority over matching actions. The Automation switch is in tray Preferences.
 
 The local verification suite now has 95 tests. Set ROCKYKIT_UI_SAMPLES to a writable directory before running the software-renderer test to generate the OCR fixture. Run the Windows integration tests serially with the matching media components. Check Focus support, controller mappings, real app restoration, live audio and monitor switching on a dedicated desktop. The automatic watcher needs a normal restart after active playback. Publication remains on hold.
+
+### Windows management
+
+System Information queries WMI on demand. Startup Manager can move user Run entries into a reversible disabled registry key and open Windows startup settings. Uninstaller lists desktop registration records, reviews possible remaining folders and confirms the selected uninstall command. No folder cleanup is automatic.

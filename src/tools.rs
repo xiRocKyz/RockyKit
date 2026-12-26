@@ -8,6 +8,21 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-startup",
+        "Startup Manager",
+        "system windows startup apps login disable restore sign in",
+    ),
+    (
+        "util-info",
+        "System Information",
+        "system hardware CPU memory GPU disk thermal temperature battery health",
+    ),
+    (
+        "util-apps",
+        "Uninstaller",
+        "system applications remove installed software leftovers",
+    ),
+    (
         "util-rules",
         "Automation",
         "system automatic foreground application rules switch display audio mouse always on top keep awake",

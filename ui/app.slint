@@ -406,6 +406,13 @@ export component Workbench inherits Window {
                             KeyButton {text:"Choose app…";primary:true;activated=>{root.action("util-rule-add",""+rule-picker.current-index);}}
                         }
                     }
+                    if root.util-id=="util-info" || root.util-id=="util-startup" || root.util-id=="util-apps": HorizontalLayout {
+                        spacing:10px;
+                        if root.util-id!="util-info": InputField {horizontal-stretch:1;hint:"Filter by name";value<=>root.util-text;accepted=>{root.action("util-refresh","");}}
+                        if root.util-id=="util-info": Rectangle {horizontal-stretch:1;}
+                        KeyButton {text:root.util-id=="util-info" ? "Refresh snapshot" : "Refresh list";primary:true;enabled:!root.util-busy;activated=>{root.action("util-refresh","");}}
+                        if root.util-id!="util-info": KeyButton {text:"Windows Apps";activated=>{root.action("util-windows","");}}
+                    }
                     if root.util-id=="util-storage" || root.util-id=="util-duplicates": HorizontalLayout {
                         spacing:8px;
                         KeyButton {text:"Choose folder…";enabled:!root.util-busy;activated=>{root.action("util-folder","");}}

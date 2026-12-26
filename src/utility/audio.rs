@@ -8,9 +8,9 @@ use windows::{
     core::{GUID, HRESULT, IUnknown_Vtbl, Interface, PCWSTR, PWSTR},
 };
 
-struct Apartment(bool);
+pub(super) struct Apartment(bool);
 impl Apartment {
-    fn open() -> Self {
+    pub(super) fn open() -> Self {
         Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
     }
 }
@@ -31,7 +31,7 @@ pub struct PolicyVtable {
     unused: [usize; 10],
     set: unsafe extern "system" fn(*mut std::ffi::c_void, PCWSTR, ERole) -> HRESULT,
 }
-fn string(p: PWSTR) -> Option<String> {
+pub(super) fn string(p: PWSTR) -> Option<String> {
     unsafe {
         if p.is_null() {
             return None;
