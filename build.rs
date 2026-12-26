@@ -39,13 +39,37 @@ fn bundle_nuvio() {
     println!("cargo:rustc-env=ROCKYKIT_NUVIO_DLL={}", dll.display());
 }
 
+// Windows can load small tray icons directly from DIBs. Keep the larger
+// Explorer sizes compressed and preserve the source artwork.
+fn windows_icon() -> std::io::Result<PathBuf> {
+    use ico::{IconDir, IconDirEntry, ResourceType};
+    use std::fs::File;
+    let source = IconDir::read(File::open("assets/RockyKit.ico")?)?;
+    let mut icon = IconDir::new(ResourceType::Icon);
+    for entry in source.entries() {
+        icon.add_entry(if entry.width() <= 64 {
+            IconDirEntry::encode_as_bmp(&entry.decode()?)?
+        } else {
+            entry.clone()
+        });
+    }
+    let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("RockyKit.ico");
+    icon.write(File::create(&path)?)?;
+    Ok(path)
+}
+
 fn main() {
     bundle_nuvio();
     println!("cargo:rerun-if-changed=assets/RockyKit.ico");
     slint_build::compile("ui/app.slint").expect("compile RockyKit interface");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         winresource::WindowsResource::new()
-            .set_icon("assets/RockyKit.ico")
+            .set_icon(
+                windows_icon()
+                    .expect("prepare Windows icon")
+                    .to_str()
+                    .expect("icon path"),
+            )
             .set("ProductName", "RockyKit")
             .set("FileDescription", "RockyKit")
             .compile()

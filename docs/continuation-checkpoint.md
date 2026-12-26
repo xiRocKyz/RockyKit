@@ -1,12 +1,12 @@
 # Continuation checkpoint
 
-The current registry has 89 native tools. Build and run using the README. The HDR test PC uses Rust 1.100.1 under `.toolchain` with the Visual Studio C++ tools and Windows SDK. The optional qpdf, FFmpeg and Poppler binaries live beside the release executable. Software is the default Slint renderer following the Windows comparison. [Performance](performance.md)
+The Windows build has 101 Workbench entries and 18 System utilities. Build and run using the README. The HDR test PC uses Rust 1.100.1 under `.toolchain` with the Visual Studio C++ tools and Windows SDK. The optional qpdf, FFmpeg and Poppler binaries live beside the release executable. Software is the default Slint renderer following the Windows comparison. [Performance](performance.md)
 
 The PDF tools cover merge, page extraction and reordering, rotation, visible-area crop, numbered footers, compression, images to PDF, single-page PNG rendering, batch PNG export to ZIP, a preflight report for page boxes, fonts and image resolution, and UTF-8 text extraction. Saddle-stitch booklet and sequential 2-, 4-, 6- and 9-up layouts are available for A4 and Letter. Single-sheet zines and deeper checks for spot colour, transparency and PDF/X remain open.
 
 Video stills and contact sheets export to PNG. Audio trimming, loudness normalization and fades export WAV. Audio conversion also supports MP3 and FLAC. Subtitle converter and Subtitle studio support SRT and WebVTT with signed offsets. The converter also accepts exact timing ratios, and the studio renders captions into H.264 MP4. Audio and video inspectors export JSON stream and container information. Automatic transcription remains open.
 
-Image tools accept PNG, JPEG, WebP, BMP, GIF and TIFF with the first frame or page used for pixel operations. The image workspaces include alpha trimming, five centred aspect-ratio crops, stitching, ICO generation, Base64 data URLs and barcode PNGs. Other additions cover scientific expressions, timestamp conversion, uncontracted Braille, HTTP status, HTML meta tags, CSS gradients and colour palettes. Animated image editing and additional formats such as JPEG XL remain open.
+Image tools accept PNG, JPEG, WebP, BMP, GIF and TIFF with the first frame or page used for pixel operations. The image workspaces include alpha trimming, five centred aspect-ratio crops, stitching, ICO generation, Base64 data URLs and barcode PNGs. Other additions cover scientific expressions, timestamp conversion, uncontracted Braille, HTTP status, HTML meta tags, CSS gradients and colour palettes. The GIF and animated WebP optimizer supports resizing and frame-rate reduction. Frame-by-frame editing and additional formats such as JPEG XL remain open.
 
 Image effects now include mattes, carousel tiles, watermarks, shape masks, ordered dithering and seeded noise. Palette extractor reports dominant hex colours weighted by opacity. Colour blindness simulation covers three sRGB vision modes, and Palette generator includes triadic and tetradic harmonies. Image tracing, background removal, perspective correction and interactive pixel sampling remain open.
 
@@ -115,3 +115,7 @@ Cargo formatting and the locked local build passed. The Windows suite ran serial
 ### Workbench file tools and Utilities navigation
 
 On Windows, 12 file tools moved into Workbench under Media, Images and Files. All 101 Workbench tools support search, pins, recent tools and tabs. The moved tools accept appropriate local drops and release previews when you leave. Open System’s 18 utilities with Ctrl+U, the Utilities tab or the tray shortcut. The three groups fit at 740 × 560. Ctrl+F filters by name, category or keyword. Enter opens the first result. Tests cover keyboard access, every route, closing and reopening media drafts, and excluding input names from saved settings. The v1 preferences remain compatible. Release is on hold.
+
+### Tray efficiency and verification
+
+The [tray benchmark](performance.md) compares three normal builds and a separate pair of isolated observers during live fullscreen HDR. The updated tray used 15.88 MiB at idle and 15.90–15.91 MiB during windowed playback. Small icon resources now load without Windows image codecs on this PC. Event handling keeps the existing detection interval. The locked optimized build, formatting check and Windows suite passed with 125 tests. Display switching was not forced during measurement. Hardware-specific checks still depend on their opt-in fixtures.

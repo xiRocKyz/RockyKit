@@ -1,5 +1,36 @@
 # Native performance baseline
 
+## Tray process after the Workbench and Utilities changes
+
+The Windows x64 tray runs independently of the Workbench. The numbers below exclude the Workbench, media player and decoder. Working set includes shared DLL pages. Private bytes measure private committed memory. A CPU counter delta of zero means Windows did not charge a full measurable increment during the sample. Cycle deltas can still reveal background work.
+
+### Standard executables
+
+The same Windows session ran each local optimized executable with `--hdr-agent` and the same Auto HDR settings. Each phase settled for four seconds before 12 one-second samples. Local SDR and PQ fixtures looped in a small silent mpv window. The harness checked the transfer marker and the watcher’s reason flags. Fullscreen only stayed enabled, so the PQ test exercised detection while waiting for fullscreen. The last phase changed the title with the playback clock to exercise the WinEvent path. The comparison below uses b7dd703, the immediately preceding Workbench build.
+
+| Phase | Working set, before → after | Private committed, before → after | CPU, before → after | Million cycles/s, before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 17.65 → 15.88 MiB | 2.99 → 2.87 MiB | 0 → 0% | 0 → 0 |
+| SDR | 17.68 → 15.91 MiB | 2.98 → 2.86 MiB | 0 → 0% | 0.149 → 0.146 |
+| PQ | 17.68 → 15.90 MiB | 2.95 → 2.83 MiB | 0 → 0% | 0 → 0 |
+| PQ with changing title | 17.68 → 15.90 MiB | 2.95 → 2.83 MiB | 0.128 → 0% | 5.18 → 4.48 |
+
+CPU percentages use one logical CPU as 100%. The changing-title case used about 14% fewer cycles in this run. Short CPU samples are sensitive to counter granularity and background activity. Earlier launches of b7dd703 used 16.76 MiB at idle, so the absolute working set varies across launches.
+
+For an additional baseline, the local 754213a executable used 16.62 MiB at idle, 16.65 MiB during SDR and 16.64 MiB during both PQ phases. Its private memory was 2.93, 2.92, 2.90 and 2.90 MiB respectively. The changing-title run used 5.327 million cycles/s. All four CPU time deltas were zero. The standard executables ran in order from updated to b7dd703 to 754213a.
+
+### Live HDR playback
+
+Two optimized watcher builds ran together against the same live, fullscreen player. The earlier source was 754213a, before the second set of tools. Both observers used temporary settings, separate window classes and mutexes, and blocked display writes. The regular watcher kept control of the display. Both observers saw the decoded HDR signal at the start and end of the steady playback sample. For idle measurements both observers excluded the live player and reported no HDR sources. Each run allowed five seconds to settle and averaged 30 one-second memory samples. The second run reversed launch order.
+
+| Phase | Earlier working set | Updated working set | Earlier private | Updated private | CPU, earlier → updated | Million cycles/s, earlier → updated |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Idle, two-run mean | 16.37 MiB | 15.57 MiB | 2.94 MiB | 2.84 MiB | 0 → 0% | 0.058 → 0.047 |
+| HDR playback | 17.40 MiB | 16.57 MiB | 2.97 MiB | 2.87 MiB | 0 → 0% | 0.060 → 0.067 |
+| Playback ended during repeat | 16.47 MiB | 15.64 MiB | 2.96 MiB | 2.85 MiB | 0.051 → 0.051% | 0.945 → 0.784 |
+
+The new build coalesces window events during the existing debounce interval, uses three contiguous WinEvent ranges per player, checks transfer markers before allocating converted titles and skips repeat window inventories for unchanged Steam results. The build stores small Windows icon sizes as bitmaps. WindowsCodecs.dll was present in both earlier observations and absent in both updated observations. Memory savings were consistent in these samples. CPU work was very small and varied with desktop activity.
+
 ## Utilities and game profiles
 
 The local Windows x64 executable grew from 32,007,680 to 34,589,184 bytes in the separate verification build. The measurements below predate these changes. Active playback was left uninterrupted, so no new idle comparison is available for this revision.
