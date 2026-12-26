@@ -8,6 +8,16 @@ use serde_json::value::RawValue;
 // System actions are searchable without creating Workbench drafts or tabs.
 pub const SYSTEM_ACTIONS: &[(&str, &str, &str)] = &[
     (
+        "util-audio",
+        "Audio Switcher",
+        "system audio devices output microphone speakers default",
+    ),
+    (
+        "util-display",
+        "Display Profiles",
+        "system monitor layout resolution frequency refresh rate hdr orientation",
+    ),
+    (
         "util-storage",
         "Storage Analyzer",
         "system disk usage analyse space largest files folders categories",

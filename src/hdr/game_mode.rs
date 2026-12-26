@@ -1,9 +1,10 @@
 use super::{InstalledGame, Preferences, same_path, valid_game};
 use crate::{GameBinding, HdrChoice, Workbench};
 use serde::{Deserialize, Serialize};
-use slint::{ModelRc, VecModel};
+use slint::{Model, ModelRc, VecModel};
 use std::path::Path;
 
+mod effects;
 mod windows;
 pub(super) use windows::Guard;
 
@@ -77,11 +78,14 @@ const KEYS: &[(u8, &str)] = &[
 pub struct Settings {
     pub enabled: bool,
     global: Vec<String>,
+    actions: Vec<String>,
     profiles: Vec<Profile>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Profile {
+    #[serde(default)]
+    actions: Vec<String>,
     exe: String,
     inherit: bool,
     keys: Vec<String>,
@@ -157,9 +161,22 @@ fn parse(value: &str) -> Option<(Chord, String)> {
     Some((Chord { key, mods }, label))
 }
 
+fn channel(action: &str) -> &str {
+    action.split_once(':').map_or(action, |p| p.0)
+}
 impl Settings {
+    pub(crate) fn remove_layout(&mut self, name: &str) {
+        let id = format!("screen:{name}");
+        self.actions.retain(|a| a != &id);
+        for p in &mut self.profiles {
+            p.actions.retain(|a| a != &id)
+        }
+    }
     pub fn empty(&self) -> bool {
-        !self.enabled && self.global.is_empty() && self.profiles.is_empty()
+        !self.enabled
+            && self.global.is_empty()
+            && self.profiles.is_empty()
+            && self.actions.is_empty()
     }
     pub fn validate(&mut self) {
         fn clean(keys: &mut Vec<String>) {
@@ -167,18 +184,55 @@ impl Settings {
             keys.truncate(MAX_KEYS);
         }
         clean(&mut self.global);
+        fn sanitize(actions: &mut Vec<String>) {
+            actions.retain(|a| {
+                effects::OPTIONS.iter().any(|x| x.0 == a)
+                    || a.len() < 512
+                        && !a.contains('\0')
+                        && matches!(channel(a), "mic" | "out" | "screen")
+                        && a.contains(':')
+            });
+            actions.sort();
+            actions.dedup_by(|a, b| channel(a) == channel(b));
+        }
+        sanitize(&mut self.actions);
         self.profiles.retain(|profile| valid_game(&profile.exe));
         self.profiles.truncate(super::MAX_GAMES);
         for profile in &mut self.profiles {
+            sanitize(&mut profile.actions);
             clean(&mut profile.keys)
         }
     }
     pub fn active(&self) -> bool {
         self.enabled
-            && (!self.global.is_empty() || self.profiles.iter().any(|game| !game.keys.is_empty()))
+            && (self.discover()
+                || self
+                    .profiles
+                    .iter()
+                    .any(|game| !game.keys.is_empty() || !game.actions.is_empty()))
     }
     pub fn discover(&self) -> bool {
-        self.enabled && !self.global.is_empty()
+        self.enabled && (!self.global.is_empty() || !self.actions.is_empty())
+    }
+    fn actions<'a>(&'a self, path: &str, known: impl FnOnce() -> bool) -> Vec<String> {
+        if !self.enabled {
+            return vec![];
+        }
+        if let Some(p) = self.profiles.iter().find(|p| same_path(&p.exe, path)) {
+            let mut result = p.actions.clone();
+            if p.inherit {
+                for a in &self.actions {
+                    if !result.iter().any(|item| channel(item) == channel(a)) {
+                        result.push(a.clone())
+                    }
+                }
+            }
+            return result;
+        }
+        if !self.actions.is_empty() && known() {
+            return self.actions.clone();
+        }
+        vec![]
     }
     fn rules<'a>(
         &'a self,
@@ -244,6 +298,33 @@ pub fn refresh(ui: &Workbench, prefs: &Settings) {
     )));
     let keys = profile.map_or(&prefs.global, |p| &p.keys);
     let inherit = profile.is_some_and(|p| p.inherit);
+    let actions = profile.map_or(&prefs.actions, |p| &p.actions);
+    let devices = ui.get_game_devices();
+    for (i, mut d) in devices.iter().enumerate() {
+        let enabled = actions.iter().any(|a| a == d.id.as_str());
+        if enabled != d.selected {
+            d.selected = enabled;
+            devices.set_row_data(i, d)
+        }
+    }
+    ui.set_game_effects(ModelRc::new(VecModel::from(
+        effects::OPTIONS
+            .iter()
+            .map(|&(key, label)| {
+                let inherited = inherit && prefs.actions.iter().any(|a| a == key);
+                HdrChoice {
+                    id: key.into(),
+                    name: label.into(),
+                    selected: inherited || actions.iter().any(|a| a == key),
+                    executable: if inherited {
+                        "Global".into()
+                    } else {
+                        "".into()
+                    },
+                }
+            })
+            .collect::<Vec<_>>(),
+    )));
     let from_global = |key: &str| inherit && prefs.global.iter().any(|k| k == key);
     let mut rules = Vec::new();
     if inherit {
@@ -290,6 +371,29 @@ pub fn edit(
     let pos = prefs.profiles.iter().position(|p| p.exe == scope.as_str());
     match action {
         "hdr-guard-toggle" => prefs.enabled = !prefs.enabled,
+        "hdr-guard-devices" => {
+            ui.set_game_devices(ModelRc::new(VecModel::from(
+                crate::utility::device_choices(),
+            )));
+            refresh(ui, prefs);
+            return Ok(false);
+        }
+        "hdr-guard-clear" | "hdr-guard-device" => {
+            let actions = if let Some(i) = pos {
+                &mut prefs.profiles[i].actions
+            } else {
+                &mut prefs.actions
+            };
+            if action == "hdr-guard-clear" {
+                actions.retain(|a| !a.contains(':'))
+            } else if ui.get_game_devices().iter().any(|d| d.id == value) {
+                let remove = actions.iter().any(|a| a == value);
+                actions.retain(|a| channel(a) != channel(value));
+                if !remove {
+                    actions.push(value.into())
+                }
+            }
+        }
         "hdr-guard-select" => {
             if value.is_empty() || prefs.profiles.iter().any(|p| p.exe == value) {
                 ui.set_game_scope(value.into());
@@ -320,12 +424,25 @@ pub fn edit(
                 return Err("You can add up to 24 game profiles.");
             }
             prefs.profiles.push(Profile {
+                actions: vec![],
                 exe: file.into(),
                 inherit: true,
                 keys: vec![],
             });
             ui.set_game_scope(file.into());
             ui.set_game_input("".into());
+        }
+        "hdr-guard-effect" if effects::OPTIONS.iter().any(|a| a.0 == value) => {
+            let actions = if let Some(i) = pos {
+                &mut prefs.profiles[i].actions
+            } else {
+                &mut prefs.actions
+            };
+            if actions.iter().any(|a| a == value) {
+                actions.retain(|a| a != value)
+            } else {
+                actions.push(value.to_string())
+            }
         }
         "hdr-guard-remove-game" => {
             prefs.profiles.remove(pos.ok_or("Select a game first.")?);
@@ -412,6 +529,7 @@ mod tests {
         mode.enabled = true;
         mode.global.push("Win".into());
         mode.profiles.push(Profile {
+            actions: vec!["clip".into()],
             exe: exe.into(),
             inherit: false,
             keys: vec!["Alt+F4".into()],
@@ -421,6 +539,9 @@ mod tests {
         assert_eq!(mode.rules("other", || true).0.len(), 1);
         assert_eq!(mode.rules("desktop", || false), (&[][..], &[][..]));
         mode.profiles[0].inherit = true;
+        mode.actions.push("mouse".into());
+        assert_eq!(mode.actions(exe, || false), ["clip", "mouse"]);
+        assert!(mode.actions("desktop", || false).is_empty());
         assert_eq!(mode.rules(&exe.to_lowercase(), || false).0.len(), 1);
         assert!(!prefs.enabled);
         let dir = tempfile::tempdir().unwrap();

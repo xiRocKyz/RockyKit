@@ -191,3 +191,7 @@ The existing publication remains unchanged. This work is local pending a release
 ### Storage Analyzer and Duplicate Finder
 
 Open System → Utilities or use Ctrl+K. Folder scans run on demand, skip links and offline entries and stop on navigation. Storage shows logical totals, file types and up to 60 large files and folders each. Duplicate Finder compares nonempty sizes before streaming SHA-256, excludes hard-linked candidates and displays up to 500 matches. Show opens Explorer for review. The scanner has no delete operation.
+
+### Automatic game settings, Audio Switcher and Display Profiles
+
+Game Mode can confine the cursor and temporarily change pointer acceleration, speed, power plan, audio endpoints and saved screen geometry. Load the device choices on demand. The Windows default endpoint control requires PolicyConfig. Manual profiles include supported HDR states and revert after 15 seconds without confirmation. Auto HDR retains ownership during games. Device changes need hardware testing.

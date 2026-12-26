@@ -129,12 +129,14 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 
 #[derive(Default)]
 pub(crate) struct Guard {
+    effects: super::effects::Effects,
     keyboard: HHOOK,
     mouse: HHOOK,
 }
 
 impl Guard {
     pub fn clear(&mut self) {
+        self.effects = Default::default();
         FILTER.with(|slot| *slot.borrow_mut() = None);
         for handle in [&mut self.keyboard, &mut self.mouse] {
             if !handle.is_null() {
@@ -151,11 +153,12 @@ impl Guard {
         prefs: &Preferences,
         games: &[InstalledGame],
     ) -> bool {
-        let (global, local) = prefs
-            .game_mode
-            .rules(path, || known_game(prefs, games, path));
+        let known = std::cell::LazyCell::new(|| known_game(prefs, games, path));
+        let actions = prefs.game_mode.actions(path, || *known);
+        let applied = self.effects.start(window, &actions, prefs);
+        let (global, local) = prefs.game_mode.rules(path, || *known);
         if global.is_empty() && local.is_empty() {
-            return true;
+            return applied;
         }
         let filter = Box::new(Filter::new(window, global, local));
         let needs_keys = filter.masks[7..].iter().any(|&m| m != 0);
@@ -174,7 +177,7 @@ impl Guard {
             return false;
         }
         FILTER.with(|slot| *slot.borrow_mut() = Some(filter));
-        true
+        applied
     }
 }
 
@@ -194,6 +197,7 @@ mod tests {
         let exe = r"C:\Fixture\game.exe";
         prefs.game_mode.enabled = true;
         prefs.game_mode.profiles.push(super::super::Profile {
+            actions: vec![],
             exe: exe.into(),
             inherit: false,
             keys: vec!["F24".into(), "Mouse5".into()],

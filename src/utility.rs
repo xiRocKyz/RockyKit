@@ -1,3 +1,5 @@
+pub(crate) mod audio;
+pub(crate) mod screens;
 mod storage;
 use crate::{UtilityRow, Workbench, tools::SYSTEM_ACTIONS};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -11,6 +13,7 @@ use std::{
 
 #[derive(Default)]
 struct Row {
+    key: String,
     title: String,
     detail: String,
     value: String,
@@ -24,6 +27,7 @@ impl Row {
             detail: path.to_string_lossy().into_owned(),
             value: storage::bytes(n),
             button: "Show".into(),
+            key: String::new(),
             bar: 0.,
         }
     }
@@ -50,6 +54,7 @@ impl Report {
                     value: r.value.into(),
                     bar: r.bar,
                     button: r.button.into(),
+                    key: r.key.into(),
                 })
                 .collect::<Vec<_>>(),
         )));
@@ -58,8 +63,32 @@ impl Report {
 
 #[derive(Default)]
 pub struct Session {
+    preview: Option<screens::Restore>,
+    timer: slint::Timer,
     stop: Option<Arc<AtomicBool>>,
     folder: Option<PathBuf>,
+}
+pub(crate) fn device_choices() -> Vec<crate::HdrChoice> {
+    let mut choices = audio::list()
+        .rows
+        .into_iter()
+        .map(|r| {
+            let prefix = if r.detail == "Output" { "out" } else { "mic" };
+            crate::HdrChoice {
+                id: format!("{prefix}:{}", r.key).into(),
+                name: format!("{} · {}", r.detail, r.title).into(),
+                ..Default::default()
+            }
+        })
+        .collect::<Vec<_>>();
+    for r in screens::list().rows {
+        choices.push(crate::HdrChoice {
+            id: format!("screen:{}", r.key).into(),
+            name: format!("Display · {}", r.title).into(),
+            ..Default::default()
+        })
+    }
+    choices
 }
 impl Drop for Session {
     fn drop(&mut self) {
@@ -75,6 +104,8 @@ impl Session {
     pub fn leave(&mut self, ui: &Workbench) {
         *self = Self::default();
         ui.set_util_busy(false);
+        ui.set_util_preview(false);
+        ui.set_util_text("".into());
         ui.set_util_rows(ModelRc::default());
         ui.set_util_choices(ModelRc::default());
         ui.set_util_path("".into());
@@ -97,9 +128,16 @@ impl Session {
         ui.set_util_index(index as i32);
         ui.set_util_id(id.into());
         ui.set_util_hint(match id {
+            "util-audio"=>"Switch the default playback device or microphone. Applications with their own routing may keep their selection.",
+            "util-display"=>"Save current resolutions, positions, rotation, refresh rates and available HDR states. Use the same connected monitors.",
             "util-storage"=>"See space by category, largest top-level folders and individual files. Sizes include every file name.",
             _=>"Only nonempty files with matching sizes are hashed. Review SHA-256 matches in Explorer before removing any copies.",
         }.into());
+        match id {
+            "util-audio" => audio::list().show(ui),
+            "util-display" => screens::list().show(ui),
+            _ => {}
+        }
     }
     fn worker(
         &mut self,
@@ -141,7 +179,22 @@ impl Session {
             return;
         }
         let id = ui.get_util_id();
+        if let Some(preview) = self.preview.take() {
+            self.timer.stop();
+            if action == "util-keep" {
+                preview.keep()
+            } else {
+                drop(preview)
+            }
+            ui.set_util_preview(false);
+            screens::list().show(ui);
+            return;
+        }
         match action {
+            "util-save-screen" | "util-remove-screen" => {
+                screens::edit(&ui.get_util_text(), action == "util-remove-screen").show(ui)
+            }
+            "util-refresh" => self.open(ui, &id),
             "util-folder" => {
                 if let Some(path) = rfd::FileDialog::new().pick_folder() {
                     ui.set_util_path(path.to_string_lossy().as_ref().into());
@@ -165,7 +218,37 @@ impl Session {
                 else {
                     return;
                 };
-                if row.button == "Show" && Path::new(row.detail.as_str()).exists() {
+                if id == "util-audio" {
+                    audio::select(&row.key).show(ui)
+                } else if id == "util-display" {
+                    let prefs = crate::hdr::Preferences::path()
+                        .map(|p| crate::hdr::Preferences::load(&p))
+                        .unwrap_or_default();
+                    self.preview = prefs
+                        .layouts
+                        .get(row.key.as_str())
+                        .and_then(|l| screens::Restore::switch(l, true));
+                    if self.preview.is_some() {
+                        let weak = ui.as_weak();
+                        self.timer.start(
+                            slint::TimerMode::SingleShot,
+                            std::time::Duration::from_secs(15),
+                            move || {
+                                if let Some(ui) = weak.upgrade() {
+                                    ui.invoke_action("util-revert".into(), "".into())
+                                }
+                            },
+                        );
+                        ui.set_util_preview(true);
+                        ui.set_util_status(
+                            "Reverting in 15 seconds unless you keep this profile.".into(),
+                        );
+                    } else {
+                        ui.set_util_status(
+                            "Could not apply this layout to the connected displays.".into(),
+                        )
+                    }
+                } else if row.button == "Show" && Path::new(row.detail.as_str()).exists() {
                     let _ = std::process::Command::new("explorer.exe")
                         .arg(format!("/select,{}", row.detail))
                         .spawn();

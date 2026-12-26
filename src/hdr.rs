@@ -10,7 +10,7 @@ use std::{
 #[cfg(windows)]
 pub mod agent;
 #[cfg(windows)]
-mod display;
+pub(crate) mod display;
 #[cfg(windows)]
 pub(crate) mod game_mode;
 #[cfg(windows)]
@@ -39,6 +39,9 @@ const MAX_PREFS: u64 = 65_536;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    #[cfg(windows)]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub layouts: BTreeMap<String, crate::utility::screens::Layout>,
     #[cfg(windows)]
     #[serde(skip_serializing_if = "game_mode::Settings::empty")]
     pub game_mode: game_mode::Settings,

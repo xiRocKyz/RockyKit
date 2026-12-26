@@ -4,7 +4,7 @@ import { Library, ToolRow } from "library.slint";
 export { Paint, Symbols, Item }
 export struct HdrChoice { id: string, name: string, selected: bool, executable: string }
 export struct GameBinding { name: string, selected: bool, inherited: bool }
-export struct UtilityRow {title:string,detail:string,value:string,button:string,bar:float}
+export struct UtilityRow {title:string,detail:string,value:string,button:string,bar:float,key:string}
 export struct CleanupRow { id: string, name: string, detail: string, selected: bool, size: string }
 export component Workbench inherits Window {
     title: "RockyKit"; preferred-width:1180px; preferred-height:820px;
@@ -79,6 +79,8 @@ export component Workbench inherits Window {
     in property <string> util-path;
     in property <string> util-status;
     in property <bool> util-busy;
+    in property <bool> util-preview;
+    in-out property <string> util-text;
     in property <[UtilityRow]> util-rows;
     in property <bool> game-enabled;
     in property <bool> game-error;
@@ -86,6 +88,8 @@ export component Workbench inherits Window {
     in property <string> game-scope;
     in property <[HdrChoice]> game-profiles;
     in property <[GameBinding]> game-quick;
+    in property <[HdrChoice]> game-effects;
+    in property <[HdrChoice]> game-devices;
     in property <[GameBinding]> game-rules;
     in-out property <string> game-input;
     in property <[string]> cleanup-drives;
@@ -295,6 +299,20 @@ export component Workbench inherits Window {
                         Label {text:root.util-hint;wrap:word-wrap;color:Paint.muted;horizontal-stretch:1;}
                     }
                     Rule {}
+                    if root.util-id=="util-audio": HorizontalLayout {
+                        alignment:start;KeyButton {text:"Refresh devices";activated=>{root.action("util-refresh","");}}
+                    }
+                    if root.util-id=="util-display" && !root.util-preview: HorizontalLayout {
+                        spacing:8px;
+                        InputField {hint:"Profile name";horizontal-stretch:1;value<=>root.util-text;}
+                        KeyButton {text:"Save current";primary:true;activated=>{root.action("util-save-screen","");}}
+                        KeyButton {text:"Remove by name";activated=>{root.action("util-remove-screen","");}}
+                    }
+                    if root.util-preview: HorizontalLayout {
+                        alignment:start;spacing:8px;
+                        KeyButton {text:"Keep";primary:true;activated=>{root.action("util-keep","");}}
+                        KeyButton {text:"Revert";activated=>{root.action("util-revert","");}}
+                    }
                     if root.util-id=="util-storage" || root.util-id=="util-duplicates": HorizontalLayout {
                         spacing:8px;
                         KeyButton {text:"Choose folder…";enabled:!root.util-busy;activated=>{root.action("util-folder","");}}
@@ -306,7 +324,7 @@ export component Workbench inherits Window {
                         Label {text:root.util-status;color:Paint.accent;wrap:word-wrap;horizontal-stretch:1;}
                         if root.util-busy: KeyButton {text:"Cancel";activated=>{root.action("util-cancel","");}}
                     }
-                    if root.util-rows.length>0: ListView {
+                    if root.util-rows.length>0 && !root.util-preview: ListView {
                         height:min(root.util-rows.length * 62px,max(218px,root.height - 440px));
                         for row[i] in root.util-rows: Rectangle {
                             height:62px;background:mod(i,2)==0 ? Paint.panel : transparent;
@@ -450,6 +468,20 @@ export component Workbench inherits Window {
                         }
                     }
                     Label {text:"Win blocks both Windows keys. Use Mouse4, Mouse5 or Middle Mouse for mouse buttons. Games that read raw input may still receive blocked keys.";wrap:word-wrap;color:Paint.muted;}
+                    Rule {}
+                    Technical {text:"WHILE THE GAME HAS FOCUS";color:Paint.accent;}
+                    for effect in root.game-effects: Toggle {
+                        text:effect.name+(effect.executable!="" ? " · Global" : "");enabled:effect.executable=="";checked:effect.selected;
+                        activated=>{root.action("hdr-guard-effect",effect.id);}
+                    }
+                    HorizontalLayout {alignment:start;spacing:8px;
+                        KeyButton {text:"Load devices and profiles";activated=>{root.action("hdr-guard-devices","");}}
+                        KeyButton {text:"Clear device rules";activated=>{root.action("hdr-guard-clear","");}}
+                    }
+                    for option in root.game-devices: Toggle {
+                        text:option.name;checked:option.selected;activated=>{root.action("hdr-guard-device",option.id);}
+                    }
+                    Label {text:"Previous settings return when you switch away. Auto HDR manages game HDR separately. Available power plans depend on your PC.";wrap:word-wrap;color:Paint.muted;}
                 }
                 if root.page=="system" && root.system-tab=="hdr": VerticalLayout {
                     spacing:Paint.gap;

@@ -1,0 +1,184 @@
+use super::{Report, Row};
+use windows::{
+    Win32::{
+        Foundation::PROPERTYKEY,
+        Media::Audio::*,
+        System::Com::{StructuredStorage::*, *},
+    },
+    core::{GUID, HRESULT, IUnknown_Vtbl, Interface, PCWSTR, PWSTR},
+};
+
+struct Apartment(bool);
+impl Apartment {
+    fn open() -> Self {
+        Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
+    }
+}
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() }
+        }
+    }
+}
+
+// PolicyConfig is optional and has no public Win32 binding. Use only this IID.
+// ABI reference: github.com/frgnca/AudioDeviceCmdlets/blob/master/SOURCE/IPolicyConfig.cs
+windows::core::imp::define_interface!(Policy, PolicyVtable, 0xf8679f50_850a_41cf_9c72_430f290290c8);
+#[repr(C)]
+pub struct PolicyVtable {
+    base: IUnknown_Vtbl,
+    unused: [usize; 10],
+    set: unsafe extern "system" fn(*mut std::ffi::c_void, PCWSTR, ERole) -> HRESULT,
+}
+fn string(p: PWSTR) -> Option<String> {
+    unsafe {
+        if p.is_null() {
+            return None;
+        }
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0.cast()));
+        s
+    }
+}
+fn id(d: &IMMDevice) -> Option<String> {
+    string(unsafe { d.GetId().ok()? })
+}
+fn name(d: &IMMDevice) -> Option<String> {
+    let key = PROPERTYKEY {
+        fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
+        pid: 14,
+    };
+    unsafe {
+        let mut prop = d.OpenPropertyStore(STGM_READ).ok()?.GetValue(&key).ok()?;
+        let label = PropVariantToStringAlloc(&prop).ok().and_then(string);
+        let _ = PropVariantClear(&mut prop);
+        label
+    }
+}
+fn devices() -> Option<IMMDeviceEnumerator> {
+    unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).ok() }
+}
+fn current(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Option<String> {
+    id(&unsafe { e.GetDefaultAudioEndpoint(flow, eConsole).ok()? })
+}
+fn set(id: &str) -> bool {
+    let wide: Vec<_> = id.encode_utf16().chain([0]).collect();
+    let class = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+    unsafe {
+        let Ok(policy): windows::core::Result<Policy> =
+            CoCreateInstance(&class, None, CLSCTX_INPROC_SERVER)
+        else {
+            return false;
+        };
+        (policy.vtable().set)(policy.as_raw(), PCWSTR(wide.as_ptr()), eConsole).is_ok()
+    }
+}
+pub(super) fn list() -> Report {
+    let _com = Apartment::open();
+    let Some(e) = devices() else {
+        return Report::message("Audio endpoints unavailable.");
+    };
+    let mut rows = Vec::new();
+    for (label, flow) in [("Output", eRender), ("Microphone", eCapture)] {
+        let active = current(&e, flow);
+        let Ok(items) = (unsafe { e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) }) else {
+            continue;
+        };
+        for i in 0..unsafe { items.GetCount() }.unwrap_or(0).min(64) {
+            let Ok(d) = (unsafe { items.Item(i) }) else {
+                continue;
+            };
+            let Some(key) = id(&d) else { continue };
+            let selected = Some(&key) == active.as_ref();
+            rows.push(Row {
+                title: name(&d).unwrap_or_else(|| format!("Device {}", i + 1)),
+                detail: label.into(),
+                button: if selected {
+                    "".into()
+                } else {
+                    "Set default".into()
+                },
+                value: if selected {
+                    "Default".into()
+                } else {
+                    "".into()
+                },
+                key,
+                ..Default::default()
+            })
+        }
+    }
+    Report {
+        summary: "Active audio devices".into(),
+        rows,
+    }
+}
+pub(super) fn select(key: &str) -> Report {
+    let _com = Apartment::open();
+    let ok = set(key);
+    let mut out = list();
+    out.summary = if ok && out.rows.iter().any(|r| r.key == key && r.button.is_empty()) {
+        "Windows default updated."
+    } else {
+        "The driver or Windows did not accept the change."
+    }
+    .into();
+    out
+}
+
+#[derive(Default)]
+pub(crate) struct Restore(Vec<(EDataFlow, String, String)>);
+impl Restore {
+    pub(crate) fn switch(&mut self, output: bool, key: &str) -> bool {
+        let _com = Apartment::open();
+        let Some(e) = devices() else { return false };
+        let flow = if output { eRender } else { eCapture };
+        let Some(old) = current(&e, flow) else {
+            return false;
+        };
+        if key == old {
+            return true;
+        }
+        if !list()
+            .rows
+            .iter()
+            .any(|r| r.key == key && (r.detail == "Output") == output)
+            || !set(key)
+        {
+            return false;
+        }
+        self.0.push((flow, old, key.into()));
+        true
+    }
+}
+impl Drop for Restore {
+    fn drop(&mut self) {
+        if self.0.is_empty() {
+            return;
+        }
+        let _com = Apartment::open();
+        if let Some(e) = devices() {
+            for (flow, old, applied) in self.0.drain(..).rev() {
+                if current(&e, flow).as_ref() == Some(&applied) {
+                    set(&old);
+                }
+            }
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "uses Windows audio endpoints, read only"]
+    fn read_devices() {
+        let report = super::list();
+        assert!(
+            report
+                .rows
+                .iter()
+                .all(|r| !r.key.is_empty() && !r.title.is_empty())
+        );
+        assert_eq!(report.summary, "Active audio devices");
+    }
+}

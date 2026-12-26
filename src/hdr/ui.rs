@@ -525,6 +525,8 @@ pub fn leave(ui: &Workbench) {
     ui.set_game_profiles(ModelRc::default());
     ui.set_game_rules(ModelRc::default());
     ui.set_game_quick(ModelRc::default());
+    ui.set_game_effects(ModelRc::default());
+    ui.set_game_devices(ModelRc::default());
     ui.set_hdr_scan_generation(ui.get_hdr_scan_generation().wrapping_add(1));
     ui.set_hdr_discovered(ModelRc::default());
     ui.set_hdr_steam_titles(ModelRc::default());

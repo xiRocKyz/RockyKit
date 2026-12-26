@@ -31,6 +31,8 @@ unicode_names2 = "4"
 csv = "1.4.0"
 
 [target.'cfg(windows)'.dependencies]
+windows-core = "0.62.2"
+windows = {version="0.62.2", features=["Win32_Media_Audio","Win32_System_Com_StructuredStorage","Win32_System_Variant","Win32_UI_Shell_PropertiesSystem","Media_Ocr","Globalization","Graphics_Imaging","Storage_Streams","Security_Cryptography","Win32_System_WinRT"]}
 hdr-core = { package = "huedra-core", git = "https://github.com/apixelsnet/huedra", rev = "cf794e03f36a52adcf24d44a5c5b4935a6fe8873" }
 hdr-win = { package = "huedra-win", git = "https://github.com/apixelsnet/huedra", rev = "cf794e03f36a52adcf24d44a5c5b4935a6fe8873" }
 windows-sys = { version = "0.61", features = [
@@ -42,8 +44,11 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
     "Win32_System_Pipes",
+    "Win32_System_Power",
     "Win32_System_RemoteDesktop",
     "Win32_System_Registry",
+    "Win32_System_RestartManager",
+    "Win32_System_Shutdown",
     "Win32_System_Threading",
     "Win32_System_SystemInformation",
     "Win32_System_WindowsProgramming",
